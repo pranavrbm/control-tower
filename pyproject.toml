@@ -1,0 +1,221 @@
+[project]
+name = "control-tower"
+version = "0.1.0"
+description = "Agentic Supply Chain Control Tower - Multi-agent, human-in-the-loop control tower for electronic component distribution"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    # Core
+    "pydantic>=2.8.0",
+    "pydantic-settings>=2.3.0",
+    "python-dotenv>=1.0.0",
+    "structlog>=24.1.0",
+    # Database
+    "sqlalchemy>=2.0.30",
+    "alembic>=1.13.0",
+    "asyncpg>=0.29.0",
+    "psycopg2-binary>=2.9.9",
+    # Messaging
+    "aio-pika>=9.4.0",
+    # API
+    "fastapi>=0.111.0",
+    "uvicorn>=0.30.0",
+    "httpx>=0.27.0",
+    # ML
+    "xgboost>=2.1.0",
+    "scikit-learn>=1.5.0",
+    "shap>=0.44.0",
+    "mlflow>=2.15.0",
+    "numpy>=1.26.0",
+    "pandas>=2.2.0",
+    "pyarrow>=16.0.0",
+    "scipy>=1.13.0",
+    # Optimization
+    "ortools>=9.10.0",
+    # RAG
+    "chromadb>=0.5.0",
+    "rank-bm25>=0.2.2",
+    "sentence-transformers>=3.0.0",
+    "torch>=2.3.0",
+    # LLM
+    "langchain>=0.2.0",
+    "langgraph>=0.2.0",
+    "langchain-openai>=0.1.0",
+    "langchain-google-genai>=1.0.0",
+    "langchain-groq>=0.1.0",
+    "mcp>=1.0.0",
+    # Observability
+    "langfuse>=2.60.0",
+    # Dashboard
+    "streamlit>=1.35.0",
+    # Utilities
+    "python-multipart>=0.0.9",
+    "email-validator>=2.1.0",
+    "pyyaml>=6.0.0",
+    "tenacity>=8.2.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "ruff>=0.5.0",
+    "mypy>=1.10.0",
+    "pytest>=8.2.0",
+    "pytest-asyncio>=0.23.0",
+    "pytest-cov>=5.0.0",
+    "pytest-mock>=3.14.0",
+    "pre-commit>=3.7.0",
+    "types-requests>=2.31.0",
+    "types-pyyaml>=6.0.0",
+]
+test = [
+    "pytest>=8.2.0",
+    "pytest-asyncio>=0.23.0",
+    "pytest-cov>=5.0.0",
+    "pytest-mock>=3.14.0",
+    "faker>=25.0.0",
+    "freezegun>=1.5.0",
+]
+
+[tool.uv]
+dev-dependencies = [
+    "ruff>=0.5.0",
+    "mypy>=1.10.0",
+    "pytest>=8.2.0",
+    "pytest-asyncio>=0.23.0",
+    "pytest-cov>=5.0.0",
+    "pytest-mock>=3.14.0",
+    "pre-commit>=3.7.0",
+    "types-requests>=2.31.0",
+    "types-pyyaml>=6.0.0",
+    "faker>=25.0.0",
+    "freezegun>=1.5.0",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "UP",  # pyupgrade
+    "B",   # flake8-bugbear
+    "C4",  # flake8-comprehensions
+    "DTZ", # flake8-datetimez
+    "T10", # flake8-debugger
+    "PTH", # flake8-use-pathlib
+    "ARG", # flake8-unused-arguments
+    "ERA", # eradicate
+    "PL",  # pylint
+    "TRY", # tryceratops
+    "SIM", # flake8-simplify
+    "N",   # pep8-naming
+]
+ignore = [
+    "E501",  # line too long (handled by formatter)
+    "B008",  # function calls in default arguments
+    "C408",  # unnecessary dict comprehension
+    "TRY003", # avoiding broad exception
+]
+per-file-ignores = { "tests/*" = ["S101", "S106", "B011", "PLR2004"], "core/config.py" = ["B008"] }
+
+[tool.ruff.format]
+quote-style = "double"
+docstring-code-format = true
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+no_implicit_optional = true
+show_error_codes = true
+pretty = true
+exclude = [
+    "tests/",
+    ".venv/",
+    "data/",
+    "reports/",
+    "mlruns/",
+]
+[[tool.mypy.overrides]]
+module = [
+    "core.*",
+    "schemas.*",
+    "ml.*",
+    "rag.*",
+    "optimizer.*",
+    "agents.*",
+    "sim.*",
+    "events.*",
+    "api.*",
+    "dashboard.*",
+    "eval.*",
+]
+strict = true
+
+[[tool.mypy.overrides]]
+module = [
+    "pydantic",
+    "sqlalchemy",
+    "alembic",
+    "fastapi",
+    "uvicorn",
+    "xgboost",
+    "shap",
+    "mlflow",
+    "ortools",
+    "chromadb",
+    "sentence_transformers",
+    "torch",
+    "langchain",
+    "langgraph",
+    "mcp",
+    "langfuse",
+    "streamlit",
+    "aio_pika",
+    "asyncpg",
+    "psycopg2",
+    "pandas",
+]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+python_files = "test_*.py"
+python_classes = "Test*"
+python_functions = "test_*"
+addopts = "-v --strict-markers --strict-config"
+markers = [
+    "unit: Unit tests",
+    "integration: Integration tests",
+    "slow: Slow tests",
+    "llm: Tests requiring LLM API",
+]
+
+[tool.coverage.run]
+source = ["core", "schemas", "ml", "rag", "optimizer", "agents", "sim", "events", "api", "dashboard", "eval"]
+omit = ["tests/*", "*/__pycache__/*"]
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "def __repr__",
+    "raise AssertionError",
+    "raise NotImplementedError",
+    "if __name__ == .__main__.:",
+]
+
+[tool.setuptools]
+packages = ["core", "schemas", "ml", "rag", "mcp_servers", "optimizer", "agents", "sim", "events", "api", "dashboard", "eval", "prompts"]
+
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"

@@ -1,0 +1,55 @@
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.5.0
+    hooks:
+      - id: ruff
+        args: [--fix, --exit-non-zero-on-fix]
+      - id: ruff-format
+        args: [--check]
+
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v1.10.0
+    hooks:
+      - id: mypy
+        additional_dependencies: [
+          "types-requests>=2.31.0",
+          "types-pyyaml>=6.0.0",
+          "pydantic>=2.8.0",
+          "sqlalchemy>=2.0.30",
+          "fastapi>=0.111.0",
+          "xgboost>=2.1.0",
+          "shap>=0.44.0",
+          "mlflow>=2.15.0",
+          "ortools>=9.10.0",
+          "chromadb>=0.5.0",
+          "sentence-transformers>=3.0.0",
+          "torch>=2.3.0",
+          "langchain>=0.2.0",
+          "langgraph>=0.2.0",
+          "mcp>=1.0.0",
+          "langfuse>=2.60.0",
+          "streamlit>=1.35.0",
+          "aio-pika>=9.4.0",
+        ]
+        args: [--strict, --show-error-codes, --pretty]
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: check-yaml
+      - id: check-toml
+      - id: check-json
+      - id: check-merge-conflict
+      - id: mixed-line-ending
+        args: [--fix=lf]
+
+ci:
+  autofix_commit_msg: "chore: apply pre-commit autofixes"
+  autofix_prs: true
+  autoupdate_branch: ""
+  autoupdate_commit_msg: "chore: update pre-commit hooks"
+  autoupdate_schedule: weekly
+  skip: []
+  submodules: false
