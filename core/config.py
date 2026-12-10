@@ -1,0 +1,93 @@
+"""Configuration management using pydantic-settings."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Application settings loaded from environment variables."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    # LLM Provider Configuration
+    llm_provider: str = Field(
+        default="gemini",
+        description="LLM provider to use: 'gemini' or 'groq'",
+        validation_alias="LLM_PROVIDER",
+    )
+    gemini_api_key: str | None = Field(
+        default=None,
+        description="Google Gemini API key",
+        validation_alias="GEMINI_API_KEY",
+    )
+    groq_api_key: str | None = Field(
+        default=None,
+        description="Groq API key",
+        validation_alias="GROQ_API_KEY",
+    )
+
+    # Langfuse Observability
+    langfuse_public_key: str | None = Field(
+        default=None,
+        description="Langfuse public key",
+        validation_alias="LANGFUSE_PUBLIC_KEY",
+    )
+    langfuse_secret_key: str | None = Field(
+        default=None,
+        description="Langfuse secret key",
+        validation_alias="LANGFUSE_SECRET_KEY",
+    )
+    langfuse_host: str = Field(
+        default="https://cloud.langfuse.com",
+        description="Langfuse host URL",
+        validation_alias="LANGFUSE_HOST",
+    )
+
+    # Database
+    database_url: str = Field(
+        default="postgresql+asyncpg://user:pass@localhost:5432/control_tower",
+        description="PostgreSQL database URL",
+        validation_alias="DATABASE_URL",
+    )
+
+    # Messaging
+    rabbitmq_url: str = Field(
+        default="amqp://guest:guest@localhost:5672/",
+        description="RabbitMQ connection URL",
+        validation_alias="RABBITMQ_URL",
+    )
+
+    # LLM Cache and Retry Configuration
+    llm_cache_dir: Path = Field(
+        default=Path(".llm_cache"),
+        description="Directory for LLM response caching",
+        validation_alias="LLM_CACHE_DIR",
+    )
+    llm_timeout_seconds: int = Field(
+        default=30,
+        description="Timeout for LLM API calls in seconds",
+        validation_alias="LLM_TIMEOUT_SECONDS",
+    )
+    llm_max_retries: int = Field(
+        default=3,
+        description="Maximum number of retries for LLM API calls",
+        validation_alias="LLM_MAX_RETRIES",
+    )
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        # Ensure cache directory exists
+        self.llm_cache_dir.mkdir(parents=True, exist_ok=True)
+
+
+# Global settings instance
+settings = Settings()
