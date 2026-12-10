@@ -18,11 +18,18 @@ from ml.data import (
     split_chronologically,
 )
 
+# Skip tests that require the raw DataCo CSV if it's not available (e.g., in CI)
+RAW_DATA_PATH = Path("data/raw/DataCoSupplyChainDataset.csv")
+skip_if_no_raw_data = pytest.mark.skipif(
+    not RAW_DATA_PATH.exists(),
+    reason="Raw DataCo CSV not available in CI",
+)
+
 
 @pytest.fixture(scope="session")
 def raw_data_path() -> Path:
     """Path to the raw data file."""
-    return Path("data/raw/DataCoSupplyChainDataset.csv")
+    return RAW_DATA_PATH
 
 
 @pytest.fixture(scope="session")
@@ -31,6 +38,7 @@ def raw_df(raw_data_path: Path) -> pd.DataFrame:
     return load_raw_data(raw_data_path)
 
 
+@skip_if_no_raw_data
 def test_load_raw_data(raw_df: pd.DataFrame) -> None:
     """Test that raw data loads correctly."""
     assert len(raw_df) > 0
@@ -52,6 +60,7 @@ def test_dropped_leakage_columns_constant_not_empty() -> None:
     assert "Order Id" in DROPPED_LEAKAGE_COLUMNS
 
 
+@skip_if_no_raw_data
 def test_no_leakage_columns_in_processed_features(raw_df: pd.DataFrame) -> None:
     """Test that no leakage columns exist in the processed feature set."""
     df_clean = drop_leakage_columns(raw_df)
@@ -72,6 +81,7 @@ def test_no_leakage_columns_in_processed_features(raw_df: pd.DataFrame) -> None:
     assert "order_datetime" in df_features.columns
 
 
+@skip_if_no_raw_data
 def test_chronological_split_ordering(raw_df: pd.DataFrame) -> None:
     """Test that train/val/test dates are strictly ordered with zero overlap."""
     df_clean = drop_leakage_columns(raw_df)
@@ -100,6 +110,7 @@ def test_chronological_split_ordering(raw_df: pd.DataFrame) -> None:
     assert abs(len(test_df) / total - 0.15) < 0.02
 
 
+@skip_if_no_raw_data
 def test_output_parquet_files_load_cleanly(tmp_path: Path) -> None:
     """Test that output parquet files load cleanly."""
     # Run pipeline with temporary output directory
@@ -146,6 +157,7 @@ def test_output_parquet_files_load_cleanly(tmp_path: Path) -> None:
         assert col in test_loaded.columns
 
 
+@skip_if_no_raw_data
 def test_feature_engineering_values(raw_df: pd.DataFrame) -> None:
     """Test that engineered features have valid values."""
     df_clean = drop_leakage_columns(raw_df)
@@ -180,6 +192,7 @@ def test_split_chronologically_fractions_validation() -> None:
         split_chronologically(df, train_frac=0.5, val_frac=0.2, test_frac=0.2)  # sums to 0.9
 
 
+@skip_if_no_raw_data
 def test_run_pipeline_creates_expected_output(raw_data_path: Path, tmp_path: Path) -> None:
     """Test that run_pipeline creates all expected outputs."""
     train_df, val_df, test_df = run_pipeline(raw_data_path=raw_data_path, output_dir=tmp_path)

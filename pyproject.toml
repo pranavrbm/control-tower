@@ -119,8 +119,9 @@ ignore = [
     "B008",  # function calls in default arguments
     "C408",  # unnecessary dict comprehension
     "TRY003", # avoiding broad exception
+    "N806",  # variable naming (X_train, X_val, etc. are standard ML conventions)
 ]
-per-file-ignores = { "tests/*" = ["S101", "S106", "B011", "PLR2004"], "core/config.py" = ["B008"] }
+per-file-ignores = { "tests/**/*.py" = ["S101", "S106", "B011", "PLR2004"], "core/config.py" = ["B008"] }
 
 [tool.ruff.format]
 quote-style = "double"
