@@ -11,7 +11,7 @@ import logging
 import sys
 import warnings
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 import joblib
 import mlflow
@@ -69,6 +69,9 @@ XGBOOST_MODEL_PATH: Final[Path] = MODEL_DIR / "xgboost_model.json"
 ISOLATION_FOREST_PATH: Final[Path] = MODEL_DIR / "isolation_forest.joblib"
 SHAP_SUMMARY_PATH: Final[Path] = Path("reports") / "shap_summary.png"
 
+# Default classification threshold
+DEFAULT_THRESHOLD: Final[float] = 0.5
+
 
 def detect_gpu() -> bool:
     """Detect if CUDA GPU is available for XGBoost.
@@ -77,8 +80,6 @@ def detect_gpu() -> bool:
         True if CUDA GPU is available, False otherwise.
     """
     try:
-        import xgboost as xgb
-
         # Try to create a DMatrix with GPU - if it fails, no GPU
         dtrain = xgb.DMatrix(np.array([[1.0, 2.0]]), label=np.array([1]))
         xgb.train(
@@ -86,11 +87,12 @@ def detect_gpu() -> bool:
             dtrain,
             num_boost_round=1,
         )
-        log.info("CUDA GPU detected for XGBoost")
-        return True
     except Exception as e:
         log.info("CUDA GPU not available for XGBoost: %s", e)
         return False
+    else:
+        log.info("CUDA GPU detected for XGBoost")
+        return True
 
 
 def create_preprocessor() -> ColumnTransformer:
@@ -175,10 +177,10 @@ def prepare_features(
     return X_train, y_train, X_val, y_val, X_test, y_test, preprocessor
 
 
-def train_xgboost(
-    X_train: np.ndarray,
+def train_xgboost(  # noqa: N803 - ML convention uses X_train, X_val
+    X_train: np.ndarray,  # noqa: N803
     y_train: np.ndarray,
-    X_val: np.ndarray,
+    X_val: np.ndarray,  # noqa: N803
     y_val: np.ndarray,
     use_gpu: bool,
 ) -> xgb.Booster:
@@ -215,7 +217,7 @@ def train_xgboost(
 
     # Early stopping
     evals = [(dtrain, "train"), (dval, "val")]
-    evals_result: dict = {}
+    evals_result: dict[str, Any] = {}
 
     log.info("Training XGBoost with params: %s", params)
     model = xgb.train(
@@ -234,9 +236,9 @@ def train_xgboost(
     return model
 
 
-def evaluate_model(
+def evaluate_model(  # noqa: N803 - ML convention uses X
     model: xgb.Booster,
-    X: np.ndarray,
+    X: np.ndarray,  # noqa: N803
     y: np.ndarray,
     prefix: str = "",
 ) -> dict[str, float]:
@@ -253,7 +255,7 @@ def evaluate_model(
     """
     dmatrix = xgb.DMatrix(X)
     y_pred_proba = model.predict(dmatrix)
-    y_pred = (y_pred_proba >= 0.5).astype(int)
+    y_pred = (y_pred_proba >= DEFAULT_THRESHOLD).astype(int)
 
     metrics = {
         f"{prefix}auc": roc_auc_score(y, y_pred_proba),
@@ -271,7 +273,7 @@ def evaluate_model(
     return metrics
 
 
-def train_isolation_forest(X_train: np.ndarray) -> IsolationForest:
+def train_isolation_forest(X_train: np.ndarray) -> IsolationForest:  # noqa: N803 - ML convention
     """Train IsolationForest anomaly detector on training features.
 
     Args:
@@ -291,9 +293,9 @@ def train_isolation_forest(X_train: np.ndarray) -> IsolationForest:
     return iso_forest
 
 
-def generate_shap_summary(
+def generate_shap_summary(  # noqa: N803 - ML convention uses X_train
     model: xgb.Booster,
-    X_train: np.ndarray,
+    X_train: np.ndarray,  # noqa: N803
     feature_names: list[str],
     output_path: Path,
 ) -> None:
@@ -326,7 +328,7 @@ def generate_shap_summary(
             show=False,
         )
 
-        import matplotlib.pyplot as plt
+        import matplotlib.pyplot as plt  # noqa: PLC0415 - optional dependency for plotting
 
         plt.tight_layout()
         plt.savefig(output_path, dpi=150, bbox_inches="tight")
@@ -384,8 +386,8 @@ def save_artifacts(
     log.info("Saved IsolationForest to %s", ISOLATION_FOREST_PATH)
 
 
-def log_to_mlflow(
-    params: dict,
+def log_to_mlflow(  # noqa: PLR0913, PLR0917
+    params: dict[str, Any],
     val_metrics: dict[str, float],
     test_metrics: dict[str, float],
     preprocessor: ColumnTransformer,
@@ -441,7 +443,7 @@ def log_to_mlflow(
             log.warning("Failed to log to MLflow: %s", e)
 
 
-def train_pipeline() -> dict:
+def train_pipeline() -> dict[str, Any]:
     """Run the complete training pipeline.
 
     Returns:

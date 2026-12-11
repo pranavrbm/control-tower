@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -83,7 +84,7 @@ class Settings(BaseSettings):
         validation_alias="LLM_MAX_RETRIES",
     )
 
-    def __init__(self, **kwargs):
+    def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         # Ensure cache directory exists
         self.llm_cache_dir.mkdir(parents=True, exist_ok=True)

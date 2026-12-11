@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 import joblib
 import numpy as np
@@ -15,7 +15,7 @@ import pandas as pd
 import shap
 import xgboost as xgb
 
-from ml.data import FEATURE_COLUMNS, TARGET_COLUMN, load_raw_data, drop_leakage_columns, engineer_features
+from ml.data import FEATURE_COLUMNS, drop_leakage_columns, engineer_features, load_raw_data
 from schemas import RiskResult
 
 log = logging.getLogger(__name__)
@@ -26,46 +26,38 @@ PREPROCESSOR_PATH: Final[Path] = MODEL_DIR / "preprocessor.joblib"
 XGBOOST_MODEL_PATH: Final[Path] = MODEL_DIR / "xgboost_model.json"
 ISOLATION_FOREST_PATH: Final[Path] = MODEL_DIR / "isolation_forest.joblib"
 
-# Global model cache (loaded on first use)
-_preprocessor: ColumnTransformer | None = None
-_xgboost_model: xgb.Booster | None = None
-_iso_forest: IsolationForest | None = None
-_feature_names: list[str] | None = None
-_shap_explainer: shap.TreeExplainer | None = None
+# CLI argument constant
+MIN_CLI_ARGS: Final[int] = 2
 
-
-# Import types for type hints
-from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import IsolationForest
+# Global model cache (loaded on first use) - using dict to avoid PLW0603
+_model_cache: dict[str, Any] = {}
 
 
 def _load_models() -> None:
     """Load all model artifacts into global cache."""
-    global _preprocessor, _xgboost_model, _iso_forest, _feature_names, _shap_explainer
-
-    if _preprocessor is not None:
+    if _model_cache.get("_preprocessor") is not None:
         return  # Already loaded
 
     log.info("Loading model artifacts from %s", MODEL_DIR)
 
-    _preprocessor = joblib.load(PREPROCESSOR_PATH)
-    _xgboost_model = xgb.Booster()
-    _xgboost_model.load_model(str(XGBOOST_MODEL_PATH))
-    _iso_forest = joblib.load(ISOLATION_FOREST_PATH)
+    _model_cache["_preprocessor"] = joblib.load(PREPROCESSOR_PATH)
+    _model_cache["_xgboost_model"] = xgb.Booster()
+    _model_cache["_xgboost_model"].load_model(str(XGBOOST_MODEL_PATH))
+    _model_cache["_iso_forest"] = joblib.load(ISOLATION_FOREST_PATH)
 
     # Get feature names after preprocessing
-    _feature_names = _preprocessor.get_feature_names_out().tolist()
+    _model_cache["_feature_names"] = list(_model_cache["_preprocessor"].get_feature_names_out())
 
     # Create SHAP explainer (may fail on Windows due to App Control)
     try:
-        _shap_explainer = shap.TreeExplainer(_xgboost_model)
+        _model_cache["_shap_explainer"] = shap.TreeExplainer(_model_cache["_xgboost_model"])
         log.info("SHAP explainer created successfully")
     except (ImportError, Exception) as e:
         if "_cext" in str(e) or "DLL load failed" in str(e):
             log.warning("SHAP C extension not available (Windows App Control), SHAP explanations will use fallback: %s", e)
         else:
             log.warning("Failed to create SHAP explainer: %s", e)
-        _shap_explainer = None
+        _model_cache["_shap_explainer"] = None
 
     log.info("Models loaded successfully")
 
@@ -88,7 +80,6 @@ def _get_order_features(order_id: int | str) -> pd.Series:
     df_features = engineer_features(df_clean)
 
     # Find the order - try Order Id column if it exists, otherwise use index
-    order_id_str = str(order_id)
     order_row = None
 
     # Check if we have an index match
@@ -123,25 +114,31 @@ def predict_risk(order_id: int | str) -> RiskResult:
     features = _get_order_features(order_id)
 
     # Preprocess
-    X = _preprocessor.transform(features.to_frame().T)
+    preprocessor = _model_cache["_preprocessor"]
+    xgboost_model = _model_cache["_xgboost_model"]
+    iso_forest = _model_cache["_iso_forest"]
+    feature_names = _model_cache["_feature_names"]
+    shap_explainer = _model_cache.get("_shap_explainer")
+
+    X = preprocessor.transform(features.to_frame().T)
     dmatrix = xgb.DMatrix(X)
 
     # Predict probability
-    probability = float(_xgboost_model.predict(dmatrix)[0])
+    probability = float(xgboost_model.predict(dmatrix)[0])
 
     # Anomaly score (lower = more anomalous)
-    anomaly_score = float(_iso_forest.score_samples(X)[0])
+    anomaly_score = float(iso_forest.score_samples(X)[0])
 
     # SHAP values for explanation (with fallback)
     top_reasons: list[str] = []
-    if _shap_explainer is not None:
+    if shap_explainer is not None:
         try:
-            shap_values = _shap_explainer.shap_values(X)
+            shap_values = shap_explainer.shap_values(X)
             shap_vals = shap_values[0]  # Single sample
             top_indices = np.argsort(np.abs(shap_vals))[::-1][:3]
 
             for idx in top_indices:
-                feature_name = _feature_names[idx]
+                feature_name = feature_names[idx]
                 shap_val = shap_vals[idx]
                 direction = "increases" if shap_val > 0 else "decreases"
                 top_reasons.append(f"{feature_name} {direction} late delivery risk (SHAP: {shap_val:.3f})")
@@ -151,7 +148,7 @@ def predict_risk(order_id: int | str) -> RiskResult:
     # Fallback: use feature importance from model if SHAP unavailable
     if not top_reasons:
         # Get feature importance from XGBoost model
-        importance_dict = _xgboost_model.get_score(importance_type="gain")
+        importance_dict = xgboost_model.get_score(importance_type="gain")
         # Map to feature names
         for feat_name, importance in sorted(importance_dict.items(), key=lambda x: x[1], reverse=True)[:3]:
             top_reasons.append(f"{feat_name} contributes to late delivery risk (gain: {importance:.3f})")
@@ -188,13 +185,13 @@ if __name__ == "__main__":
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
 
-    if len(sys.argv) < 2:
+    if len(sys.argv) < MIN_CLI_ARGS:
         print("Usage: python -m ml.predict <order_id> [order_id...]")
         sys.exit(1)
 
     order_ids = sys.argv[1:]
     # Try to convert to int if possible
-    parsed_ids = []
+    parsed_ids: list[int | str] = []
     for oid in order_ids:
         try:
             parsed_ids.append(int(oid))

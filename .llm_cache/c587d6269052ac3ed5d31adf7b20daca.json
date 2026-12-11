@@ -1,0 +1,1 @@
+{"schema": "RiskResult", "prompt_hash": "2e947f25af63101b", "response": "{\"order_id\": \"ORD-001\", \"probability\": 0.75, \"anomaly_score\": -0.3, \"top_3_shap_reasons\": [\"shipping_mode increases risk\", \"origin_country increases risk\", \"quantity decreases risk\"]}", "timestamp": 1796921525.9811342}

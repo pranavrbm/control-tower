@@ -1,0 +1,465 @@
+"""Tests for MCP servers module."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pandas as pd
+import pytest
+
+from mcp_servers.suppliers import (
+    _generate_realistic_suppliers,
+    build_supplier_table,
+    query_alternate_suppliers,
+)
+from mcp_servers.supply_chain_server import (
+    estimate_mitigation_cost,
+    get_alternate_suppliers,
+    get_order_details,
+    get_order_risk,
+    list_tools,
+    main,
+    mcp,
+    search_disruption_news,
+)
+from schemas import NewsEvent, NewsEventSeverity, NewsEventType, RiskResult
+
+
+class TestSupplierGeneration:
+    """Tests for supplier table generation."""
+
+    def test_generate_realistic_suppliers_count(self) -> None:
+        """Test that generator produces exactly 30 suppliers."""
+        df = _generate_realistic_suppliers()
+        assert len(df) == 30
+
+    def test_generate_realistic_suppliers_columns(self) -> None:
+        """Test that generated suppliers have all required columns."""
+        df = _generate_realistic_suppliers()
+        expected_columns = {
+            "supplier_id", "supplier_name", "region", "country",
+            "category", "on_time_rate", "avg_lead_time_days",
+            "unit_cost_multiplier", "capacity_score"
+        }
+        assert set(df.columns) == expected_columns
+
+    def test_generate_realistic_suppliers_regions(self) -> None:
+        """Test that all 5 regions are represented."""
+        df = _generate_realistic_suppliers()
+        regions = set(df["region"].unique())
+        expected_regions = {"East Asia", "Southeast Asia", "Europe", "North America", "South Asia"}
+        assert regions == expected_regions
+
+    def test_generate_realistic_suppliers_deterministic(self) -> None:
+        """Test that generation is deterministic (same seed = same output)."""
+        df1 = _generate_realistic_suppliers()
+        df2 = _generate_realistic_suppliers()
+        pd.testing.assert_frame_equal(df1, df2)
+
+    def test_generate_realistic_suppliers_value_ranges(self) -> None:
+        """Test that generated values are within realistic ranges."""
+        df = _generate_realistic_suppliers()
+        assert (df["on_time_rate"] >= 0.70).all()
+        assert (df["on_time_rate"] <= 0.99).all()
+        assert (df["avg_lead_time_days"] >= 3).all()
+        assert (df["avg_lead_time_days"] <= 60).all()
+        assert (df["unit_cost_multiplier"] >= 0.70).all()
+        assert (df["unit_cost_multiplier"] <= 2.0).all()
+        assert (df["capacity_score"] >= 0.50).all()
+        assert (df["capacity_score"] <= 0.99).all()
+
+    def test_build_supplier_table_creates_parquet(self, tmp_path: Path) -> None:
+        """Test that build_supplier_table creates parquet file."""
+        # Mock the path to use temp directory
+        with patch("mcp_servers.suppliers.SUPPLIERS_PARQUET_PATH", tmp_path / "suppliers.parquet"):
+            df = build_supplier_table(force_regenerate=True)
+            assert len(df) == 30
+            assert (tmp_path / "suppliers.parquet").exists()
+
+    def test_build_supplier_table_cached(self, tmp_path: Path) -> None:
+        """Test that build_supplier_table uses cached parquet when available."""
+        parquet_path = tmp_path / "suppliers.parquet"
+        with patch("mcp_servers.suppliers.SUPPLIERS_PARQUET_PATH", parquet_path):
+            # First call creates the file
+            df1 = build_supplier_table(force_regenerate=True)
+            # Second call should use cache
+            df2 = build_supplier_table(force_regenerate=False)
+            pd.testing.assert_frame_equal(df1, df2)
+
+
+class TestQueryAlternateSuppliers:
+    """Tests for query_alternate_suppliers function."""
+
+    @pytest.fixture
+    def sample_suppliers(self) -> pd.DataFrame:
+        """Create a sample supplier DataFrame for testing."""
+        return _generate_realistic_suppliers()
+
+    def test_query_by_region(self, sample_suppliers: pd.DataFrame) -> None:
+        """Test querying suppliers by region."""
+        results = query_alternate_suppliers("East Asia", supplier_df=sample_suppliers, limit=5)
+        assert len(results) == 5
+        assert all(r["region"] == "East Asia" for r in results)
+
+    def test_query_by_region_and_category(self, sample_suppliers: pd.DataFrame) -> None:
+        """Test querying suppliers by region and category."""
+        results = query_alternate_suppliers(
+            "Europe", category="Sensors", supplier_df=sample_suppliers, limit=3
+        )
+        assert len(results) <= 3
+        assert all(r["region"] == "Europe" for r in results)
+        assert all(r["category"] == "Sensors" for r in results)
+
+    def test_query_ranking_order(self, sample_suppliers: pd.DataFrame) -> None:
+        """Test that results are ranked by composite score descending."""
+        results = query_alternate_suppliers("North America", supplier_df=sample_suppliers, limit=5)
+        scores = [r["composite_score"] for r in results]
+        assert scores == sorted(scores, reverse=True)
+
+    def test_query_limit_respected(self, sample_suppliers: pd.DataFrame) -> None:
+        """Test that limit parameter is respected."""
+        results = query_alternate_suppliers("South Asia", supplier_df=sample_suppliers, limit=2)
+        assert len(results) == 2
+
+    def test_query_empty_region(self, sample_suppliers: pd.DataFrame) -> None:
+        """Test querying non-existent region returns empty list."""
+        results = query_alternate_suppliers("Antarctica", supplier_df=sample_suppliers, limit=5)
+        assert results == []
+
+    def test_query_empty_category(self, sample_suppliers: pd.DataFrame) -> None:
+        """Test querying non-existent category returns empty list."""
+        results = query_alternate_suppliers("East Asia", category="NonExistent", supplier_df=sample_suppliers, limit=5)
+        assert results == []
+
+    def test_query_result_structure(self, sample_suppliers: pd.DataFrame) -> None:
+        """Test that result dictionaries have all expected fields."""
+        results = query_alternate_suppliers("Europe", supplier_df=sample_suppliers, limit=1)
+        assert len(results) == 1
+        result = results[0]
+        expected_keys = {
+            "supplier_id", "supplier_name", "region", "country", "category",
+            "on_time_rate", "avg_lead_time_days", "unit_cost_multiplier",
+            "capacity_score", "composite_score"
+        }
+        assert set(result.keys()) == expected_keys
+
+
+class TestMCPToolsRegistration:
+    """Tests for MCP tool registration."""
+
+    def test_mcp_server_exists(self) -> None:
+        """Test that MCP server is instantiated."""
+        assert mcp is not None
+        assert mcp.name == "Supply Chain Control Tower"
+
+    def test_all_five_tools_registered(self) -> None:
+        """Test that all 5 tools are registered."""
+        async def _check():
+            tools = await mcp.list_tools()
+            tool_names = {tool.name for tool in tools}
+            expected_tools = {
+                "get_order_details",
+                "get_order_risk",
+                "search_disruption_news",
+                "get_alternate_suppliers",
+                "estimate_mitigation_cost",
+            }
+            assert tool_names == expected_tools
+
+        asyncio.run(_check())
+
+    def test_tool_descriptions_present(self) -> None:
+        """Test that all tools have descriptions."""
+        async def _check():
+            tools = await mcp.list_tools()
+            for tool in tools:
+                assert tool.description is not None
+                assert len(tool.description) > 0
+
+        asyncio.run(_check())
+
+    def test_list_tools_outputs(self, capsys: pytest.CaptureFixture[str]) -> None:
+        """Test that list_tools prints tool information."""
+        list_tools()
+        captured = capsys.readouterr()
+        assert "Registered MCP Tools" in captured.out
+        for tool_name in ["get_order_details", "get_order_risk", "search_disruption_news",
+                          "get_alternate_suppliers", "estimate_mitigation_cost"]:
+            assert tool_name in captured.out
+
+
+class TestGetOrderDetails:
+    """Tests for get_order_details tool."""
+
+    @patch("mcp_servers.supply_chain_server.pd.read_parquet")
+    def test_get_order_details_from_processed(self, mock_read_parquet: MagicMock) -> None:
+        """Test getting order details from processed parquet."""
+        # Mock processed data
+        mock_df = pd.DataFrame({
+            "order_region": ["North America"],
+            "order_country": ["USA"],
+            "category": ["Electronics"],
+            "shipping_mode": ["Express"],
+            "scheduled_shipping_days": [5],
+            "quantity": [100],
+            "sales": [5000.0],
+            "order_datetime": pd.date_range("2020-01-01", periods=1),
+            "late_delivery_risk": [0],
+        })
+        mock_read_parquet.return_value = mock_df
+
+        result = get_order_details(0)
+
+        assert result["order_id"] == "0"
+        assert result["region"] == "North America"
+        assert result["country"] == "USA"
+        assert result["category"] == "Electronics"
+        assert result["shipping_mode"] == "Express"
+        assert result["scheduled_shipping_days"] == 5
+        assert result["quantity"] == 100
+        assert result["sales"] == 5000.0
+
+    @patch("mcp_servers.supply_chain_server.Path.exists")
+    @patch("mcp_servers.supply_chain_server.pd.read_parquet")
+    @patch("mcp_servers.supply_chain_server.pd.read_csv")
+    def test_get_order_details_from_raw_fallback(
+        self, mock_read_csv: MagicMock, mock_read_parquet: MagicMock, mock_exists: MagicMock
+    ) -> None:
+        """Test fallback to raw CSV when processed data not found."""
+        # Make processed paths not exist, raw path exists
+        # Path.exists is called 4 times: 3 processed paths + 1 raw path
+        mock_exists.side_effect = [False, False, False, True]
+
+        # Mock raw data
+        mock_raw_df = pd.DataFrame({
+            "Order Region": ["Europe"],
+            "Order Country": ["Germany"],
+            "Category Name": ["Semiconductors"],
+            "Shipping Mode": ["Standard"],
+            "Days for shipment (scheduled)": [10],
+            "Order Item Quantity": [50],
+            "Sales": [2500.0],
+        })
+        mock_read_csv.return_value = mock_raw_df
+
+        result = get_order_details(0)
+
+        assert result["region"] == "Europe"
+        assert result["country"] == "Germany"
+        assert result["category"] == "Semiconductors"
+        # Should not have called read_parquet since processed paths don't exist
+        mock_read_parquet.assert_not_called()
+        mock_read_csv.assert_called_once()
+
+    @patch("mcp_servers.supply_chain_server.pd.read_parquet")
+    @patch("mcp_servers.supply_chain_server.pd.read_csv")
+    def test_get_order_details_not_found(self, mock_read_csv: MagicMock, mock_read_parquet: MagicMock) -> None:
+        """Test error when order not found in any data source."""
+        mock_df = pd.DataFrame({"order_region": ["Test"]})  # Only 1 row
+        mock_read_parquet.return_value = mock_df
+        # Raw CSV also doesn't have the order
+        mock_read_csv.return_value = pd.DataFrame({"Order Region": ["Test"]})
+
+        with pytest.raises(ValueError, match="not found"):
+            get_order_details(999)
+
+
+class TestGetOrderRisk:
+    """Tests for get_order_risk tool."""
+
+    @patch("mcp_servers.supply_chain_server.predict_risk")
+    def test_get_order_risk_returns_risk_result(self, mock_predict_risk: MagicMock) -> None:
+        """Test that get_order_risk returns serialized RiskResult."""
+        mock_result = RiskResult(
+            order_id=123,
+            probability=0.75,
+            anomaly_score=-0.1,
+            top_3_shap_reasons=["Feature A increases risk", "Feature B decreases risk"],
+        )
+        mock_predict_risk.return_value = mock_result
+
+        result = get_order_risk(123)
+
+        assert result["order_id"] == 123
+        assert result["probability"] == 0.75
+        assert result["anomaly_score"] == -0.1
+        assert len(result["top_3_shap_reasons"]) == 2
+        assert "predicted_at" in result
+
+
+class TestSearchDisruptionNews:
+    """Tests for search_disruption_news tool."""
+
+    @patch("mcp_servers.supply_chain_server.search_news")
+    def test_search_disruption_news_returns_events(self, mock_search_news: MagicMock) -> None:
+        """Test that search_disruption_news returns serialized NewsEvents."""
+        mock_events = [
+            NewsEvent(
+                title="Port Congestion in Shanghai",
+                summary="Severe delays at Yangshan port",
+                event_type=NewsEventType.PORT_CONGESTION,
+                severity=NewsEventSeverity.HIGH,
+                affected_countries=["China"],
+                affected_regions=["East Asia"],
+                affected_ports=["Shanghai", "Yangshan"],
+                published_at=pd.Timestamp("2024-01-15"),
+                source_url="https://example.com/news1",
+                source_name="Supply Chain News",
+                relevance_score=0.92,
+            ),
+        ]
+        mock_search_news.return_value = mock_events
+
+        results = search_disruption_news("port congestion", region="East Asia", k=3)
+
+        assert len(results) == 1
+        assert results[0]["title"] == "Port Congestion in Shanghai"
+        assert results[0]["event_type"] == "port_congestion"
+        assert results[0]["severity"] == "high"
+        assert results[0]["relevance_score"] == 0.92
+        assert results[0]["affected_regions"] == ["East Asia"]
+
+
+class TestGetAlternateSuppliers:
+    """Tests for get_alternate_suppliers tool."""
+
+    @patch("mcp_servers.supply_chain_server.build_supplier_table")
+    @patch("mcp_servers.supply_chain_server.query_alternate_suppliers")
+    def test_get_alternate_suppliers_calls_underlying(
+        self,
+        mock_query: MagicMock,
+        mock_build: MagicMock,
+    ) -> None:
+        """Test that get_alternate_suppliers calls underlying functions."""
+        mock_df = _generate_realistic_suppliers()
+        mock_build.return_value = mock_df
+        mock_query.return_value = [
+            {"supplier_id": "SUP-EAS-001", "supplier_name": "Test Supplier", "composite_score": 0.95}
+        ]
+
+        results = get_alternate_suppliers("East Asia", category="Semiconductors", limit=3)
+
+        mock_build.assert_called_once()
+        # query_alternate_suppliers is called with keyword arguments (supplier_df is optional)
+        mock_query.assert_called_once_with(region="East Asia", category="Semiconductors", limit=3)
+        assert len(results) == 1
+
+
+class TestEstimateMitigationCost:
+    """Tests for estimate_mitigation_cost tool."""
+
+    @patch("mcp_servers.supply_chain_server.get_order_details")
+    def test_estimate_expedite_shipping(self, mock_get_order: MagicMock) -> None:
+        """Test expedite_shipping cost estimation."""
+        mock_get_order.return_value = {
+            "order_id": "123",
+            "sales": 10000.0,
+            "quantity": 100,
+            "shipping_mode": "Standard",
+            "region": "East Asia",
+        }
+
+        result = estimate_mitigation_cost("123", "expedite_shipping")
+
+        assert result["action_type"] == "expedite_shipping"
+        assert result["cost_delta_usd"] > 0
+        assert result["expected_delay_reduction_days"] > 0
+        assert 0 < result["confidence"] <= 1.0
+        assert result["details"]["current_shipping_mode"] == "Standard"
+        assert result["details"]["target_shipping_mode"] == "Express"
+
+    @patch("mcp_servers.supply_chain_server.get_order_details")
+    @patch("mcp_servers.supply_chain_server.get_supplier_by_id")
+    def test_estimate_alternate_supplier(self, mock_get_supplier: MagicMock, mock_get_order: MagicMock) -> None:
+        """Test alternate_supplier cost estimation."""
+        mock_get_order.return_value = {
+            "order_id": "123",
+            "sales": 10000.0,
+            "quantity": 100,
+            "shipping_mode": "Standard",
+            "region": "East Asia",
+        }
+        mock_get_supplier.return_value = {
+            "supplier_id": "SUP-EAS-001",
+            "supplier_name": "Taiwan Semi Co",
+            "region": "East Asia",
+            "category": "Semiconductors",
+            "on_time_rate": 0.95,
+            "avg_lead_time_days": 7,
+            "unit_cost_multiplier": 1.1,
+            "capacity_score": 0.9,
+        }
+
+        result = estimate_mitigation_cost("123", "alternate_supplier", supplier_id="SUP-EAS-001")
+
+        assert result["action_type"] == "alternate_supplier"
+        assert result["cost_delta_usd"] == 1000.0  # 10000 * (1.1 - 1.0)
+        assert result["expected_delay_reduction_days"] == 7.0  # 14 - 7
+        assert result["details"]["supplier_id"] == "SUP-EAS-001"
+
+    @patch("mcp_servers.supply_chain_server.get_order_details")
+    def test_estimate_alternate_route(self, mock_get_order: MagicMock) -> None:
+        """Test alternate_route cost estimation."""
+        mock_get_order.return_value = {
+            "order_id": "123",
+            "sales": 10000.0,
+            "quantity": 100,
+            "shipping_mode": "Standard",
+            "region": "Europe",
+        }
+
+        result = estimate_mitigation_cost("123", "alternate_route")
+
+        assert result["action_type"] == "alternate_route"
+        assert result["cost_delta_usd"] > 0
+        assert result["expected_delay_reduction_days"] > 0
+        assert result["details"]["current_region"] == "Europe"
+
+    @patch("mcp_servers.supply_chain_server.get_order_details")
+    def test_estimate_invalid_action_type(self, mock_get_order: MagicMock) -> None:
+        """Test error for invalid action type."""
+        mock_get_order.return_value = {"sales": 1000.0, "region": "East Asia"}
+
+        with pytest.raises(ValueError, match="Unknown action_type"):
+            estimate_mitigation_cost("123", "invalid_action")
+
+    @patch("mcp_servers.supply_chain_server.get_order_details")
+    def test_estimate_alternate_supplier_missing_id(self, mock_get_order: MagicMock) -> None:
+        """Test error when supplier_id missing for alternate_supplier."""
+        mock_get_order.return_value = {"sales": 1000.0, "region": "East Asia"}
+
+        with pytest.raises(ValueError, match="supplier_id is required"):
+            estimate_mitigation_cost("123", "alternate_supplier")
+
+
+class TestCLIEntrypoint:
+    """Tests for CLI entrypoint."""
+
+    @patch("mcp_servers.supply_chain_server.build_supplier_table")
+    def test_cli_build_suppliers(self, mock_build: MagicMock, capsys: pytest.CaptureFixture[str]) -> None:
+        """Test --build-suppliers flag."""
+        mock_build.return_value = _generate_realistic_suppliers()
+
+        with patch("sys.argv", ["supply_chain_server.py", "--build-suppliers"]):
+            exit_code = main()
+
+        assert exit_code == 0
+        mock_build.assert_called_once_with(force_regenerate=True)
+        captured = capsys.readouterr()
+        assert "Built supplier table with 30 suppliers" in captured.out
+
+    @patch("mcp_servers.supply_chain_server.list_tools")
+    def test_cli_check_flag(self, mock_list_tools: MagicMock) -> None:
+        """Test --check flag."""
+
+        with patch("sys.argv", ["supply_chain_server.py", "--check"]):
+            exit_code = main()
+
+        assert exit_code == 0
+        mock_list_tools.assert_called_once()
+
+
+if __name__ == "__main__":
+    pytest.main([__file__, "-v"])

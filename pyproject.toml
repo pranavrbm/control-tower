@@ -184,6 +184,10 @@ module = [
     "asyncpg",
     "psycopg2",
     "pandas",
+    "joblib",
+    "sklearn",
+    "sklearn.*",
+    "rank_bm25",
 ]
 ignore_missing_imports = true
 

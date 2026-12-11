@@ -10,7 +10,6 @@ import pandas as pd
 import pytest
 import xgboost as xgb
 from sklearn.ensemble import IsolationForest
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from ml.data import FEATURE_COLUMNS, TARGET_COLUMN
 from ml.predict import predict_risk
@@ -274,9 +273,11 @@ class TestPredictRisk:
         mock_explainer.return_value = mock_shap_explainer
 
         # Also need to mock drop_leakage_columns and engineer_features
-        with patch("ml.predict.drop_leakage_columns", return_value=mock_clean):
-            with patch("ml.predict.engineer_features", return_value=mock_features):
-                result = predict_risk(0)
+        with (
+            patch("ml.predict.drop_leakage_columns", return_value=mock_clean),
+            patch("ml.predict.engineer_features", return_value=mock_features),
+        ):
+            result = predict_risk(0)
 
         assert isinstance(result, RiskResult)
         assert result.order_id == 0
@@ -307,7 +308,7 @@ class TestIntegration:
         test_metrics = evaluate_model(model, X_test, y_test, "test_")
 
         # Train IsolationForest
-        iso_forest = train_isolation_forest(X_train)
+        train_isolation_forest(X_train)
 
         # Get feature names
         feature_names = get_feature_names_after_preprocessing(preprocessor)

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-from enum import Enum
-from typing import Annotated, Any, Literal
+from datetime import UTC, datetime
+from enum import StrEnum
+from typing import Any, Literal, cast
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field, field_validator
@@ -23,7 +23,7 @@ class Order(BaseModel):
     origin_country: str = Field(..., description="Country of origin")
     destination_country: str = Field(..., description="Destination country")
     order_value_usd: float = Field(..., ge=0.0, description="Order value in USD")
-    created_at: datetime = Field(default_factory=datetime.utcnow, description="Order creation timestamp")
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC), description="Order creation timestamp")
 
     class Config:
         frozen = True
@@ -43,7 +43,7 @@ class RiskResult(BaseModel):
         frozen = True
 
 
-class NewsEventType(str, Enum):
+class NewsEventType(StrEnum):
     """Types of supply chain news events."""
 
     WEATHER = "weather"
@@ -56,7 +56,7 @@ class NewsEventType(str, Enum):
     OTHER = "other"
 
 
-class NewsEventSeverity(str, Enum):
+class NewsEventSeverity(StrEnum):
     """Severity levels for news events."""
 
     LOW = "low"
@@ -80,13 +80,13 @@ class NewsEvent(BaseModel):
     source_url: str | None = Field(default=None, description="Source URL for the news article")
     source_name: str | None = Field(default=None, description="Name of the news source")
     relevance_score: float = Field(default=0.0, ge=0.0, le=1.0, description="Relevance score to supply chain")
-    extracted_at: datetime = Field(default_factory=datetime.utcnow, description="When the event was extracted")
+    extracted_at: datetime = Field(default_factory=lambda: datetime.now(UTC), description="When the event was extracted")
 
     class Config:
         frozen = True
 
 
-class MitigationActionType(str, Enum):
+class MitigationActionType(StrEnum):
     """Types of mitigation actions."""
 
     EXPEDITE_SHIPPING = "expedite_shipping"
@@ -116,7 +116,7 @@ class MitigationOption(BaseModel):
         frozen = True
 
 
-class PlanStatus(str, Enum):
+class PlanStatus(StrEnum):
     """Status of a mitigation plan."""
 
     DRAFT = "draft"
@@ -134,8 +134,8 @@ class Plan(BaseModel):
     plan_id: UUID = Field(default_factory=uuid4, description="Unique plan identifier")
     order_ids: list[str] = Field(..., min_length=1, description="Order IDs this plan addresses")
     risk_score: float = Field(..., ge=0.0, le=1.0, description="Overall risk score for these orders")
-    created_at: datetime = Field(default_factory=datetime.utcnow, description="Plan creation timestamp")
-    updated_at: datetime = Field(default_factory=datetime.utcnow, description="Last update timestamp")
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC), description="Plan creation timestamp")
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC), description="Last update timestamp")
     status: PlanStatus = Field(default=PlanStatus.DRAFT, description="Current plan status")
     options: list[MitigationOption] = Field(..., min_length=1, description="Available mitigation options")
     recommended_option_id: UUID | None = Field(default=None, description="ID of recommended mitigation option")
@@ -149,8 +149,8 @@ class Plan(BaseModel):
     @classmethod
     def update_timestamp(cls, v: Any) -> datetime:
         if v is None:
-            return datetime.utcnow()
-        return v
+            return datetime.now(UTC)
+        return cast(datetime, v)
 
     class Config:
         frozen = True
@@ -163,7 +163,7 @@ class ApprovalDecision(BaseModel):
     plan_id: UUID = Field(..., description="Plan being decided on")
     decision: Literal["approve", "reject", "request_changes"] = Field(..., description="Approval decision")
     decided_by: str = Field(..., min_length=1, description="Person/role making the decision")
-    decided_at: datetime = Field(default_factory=datetime.utcnow, description="Decision timestamp")
+    decided_at: datetime = Field(default_factory=lambda: datetime.now(UTC), description="Decision timestamp")
     comments: str | None = Field(default=None, description="Comments on the decision")
     selected_option_id: UUID | None = Field(default=None, description="Selected option if approved")
 
@@ -186,7 +186,7 @@ class AgentTrace(BaseModel):
     duration_ms: float = Field(default=0.0, ge=0.0, description="Execution duration in milliseconds")
     status: Literal["success", "error", "partial"] = Field(default="success", description="Execution status")
     error_message: str | None = Field(default=None, description="Error message if failed")
-    started_at: datetime = Field(default_factory=datetime.utcnow, description="Start timestamp")
+    started_at: datetime = Field(default_factory=lambda: datetime.now(UTC), description="Start timestamp")
     completed_at: datetime | None = Field(default=None, description="Completion timestamp")
 
     class Config:
@@ -206,3 +206,4 @@ __all__ = [
     "ApprovalDecision",
     "AgentTrace",
 ]
+

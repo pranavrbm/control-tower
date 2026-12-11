@@ -1,0 +1,1 @@
+{"schema": "RiskResult", "prompt_hash": "cf07194ee232eb53", "response": "{\"order_id\": \"ORD-001\", \"probability\": 0.5, \"anomaly_score\": -0.1, \"top_3_shap_reasons\": [\"reason\"]}", "timestamp": 1796921527.1355484}

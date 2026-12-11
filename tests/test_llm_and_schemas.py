@@ -2,22 +2,23 @@
 
 from __future__ import annotations
 
-import json
 import tempfile
-from datetime import datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 from uuid import UUID
 
 import pytest
+from pydantic import ValidationError
 
-from core.config import Settings
 from core.llm import (
     FakeLLM,
+    GeminiClient,
+    GroqClient,
     LLMCache,
     LLMProviderError,
-    LLMValidationError,
     LLMRateLimitError,
+    LLMValidationError,
     complete_json,
     get_llm_client,
 )
@@ -31,7 +32,6 @@ from schemas import (
     NewsEventType,
     Order,
     Plan,
-    PlanStatus,
     RiskResult,
 )
 
@@ -46,8 +46,8 @@ class TestSchemas:
             customer_id="CUST-001",
             product_id="PROD-001",
             quantity=100,
-            scheduled_ship_date=datetime(2024, 1, 15),
-            promised_delivery_date=datetime(2024, 1, 25),
+            scheduled_ship_date=datetime(2024, 1, 15, tzinfo=UTC),
+            promised_delivery_date=datetime(2024, 1, 25, tzinfo=UTC),
             shipping_mode="Express",
             origin_country="China",
             destination_country="USA",
@@ -59,14 +59,14 @@ class TestSchemas:
 
     def test_order_validation_quantity_positive(self) -> None:
         """Test Order validates quantity > 0."""
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             Order(
                 order_id="ORD-001",
                 customer_id="CUST-001",
                 product_id="PROD-001",
                 quantity=0,  # Invalid
-                scheduled_ship_date=datetime(2024, 1, 15),
-                promised_delivery_date=datetime(2024, 1, 25),
+                scheduled_ship_date=datetime(2024, 1, 15, tzinfo=UTC),
+                promised_delivery_date=datetime(2024, 1, 25, tzinfo=UTC),
                 shipping_mode="Express",
                 origin_country="China",
                 destination_country="USA",
@@ -75,14 +75,14 @@ class TestSchemas:
 
     def test_order_validation_value_non_negative(self) -> None:
         """Test Order validates order_value_usd >= 0."""
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             Order(
                 order_id="ORD-001",
                 customer_id="CUST-001",
                 product_id="PROD-001",
                 quantity=100,
-                scheduled_ship_date=datetime(2024, 1, 15),
-                promised_delivery_date=datetime(2024, 1, 25),
+                scheduled_ship_date=datetime(2024, 1, 15, tzinfo=UTC),
+                promised_delivery_date=datetime(2024, 1, 25, tzinfo=UTC),
                 shipping_mode="Express",
                 origin_country="China",
                 destination_country="USA",
@@ -108,14 +108,14 @@ class TestSchemas:
 
     def test_risk_result_probability_bounds(self) -> None:
         """Test RiskResult validates probability bounds."""
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             RiskResult(
                 order_id="ORD-001",
                 probability=1.5,  # Invalid > 1
                 anomaly_score=-0.5,
                 top_3_shap_reasons=["reason"],
             )
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             RiskResult(
                 order_id="ORD-001",
                 probability=-0.1,  # Invalid < 0
@@ -125,14 +125,14 @@ class TestSchemas:
 
     def test_risk_result_min_max_reasons(self) -> None:
         """Test RiskResult validates top_3_shap_reasons length."""
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             RiskResult(
                 order_id="ORD-001",
                 probability=0.5,
                 anomaly_score=-0.5,
                 top_3_shap_reasons=[],  # Invalid: min_length=1
             )
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             RiskResult(
                 order_id="ORD-001",
                 probability=0.5,
@@ -150,7 +150,7 @@ class TestSchemas:
             affected_countries=["China"],
             affected_regions=["East China"],
             affected_ports=["Shanghai"],
-            published_at=datetime(2024, 1, 15),
+            published_at=datetime(2024, 1, 15, tzinfo=UTC),
             source_url="https://example.com/news/1",
             source_name="Shipping News",
             relevance_score=0.9,
@@ -162,13 +162,13 @@ class TestSchemas:
 
     def test_news_event_relevance_bounds(self) -> None:
         """Test NewsEvent validates relevance_score bounds."""
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             NewsEvent(
                 title="Test",
                 summary="Test",
                 event_type=NewsEventType.OTHER,
                 severity=NewsEventSeverity.LOW,
-                published_at=datetime.now(),
+                published_at=datetime.now(UTC),
                 relevance_score=1.5,  # Invalid > 1
             )
 
@@ -183,7 +183,7 @@ class TestSchemas:
             affected_orders=["ORD-001", "ORD-002"],
             required_approvals=["Procurement Manager"],
             implementation_lead_time_days=3.0,
-            valid_until=datetime(2024, 12, 31),
+            valid_until=datetime(2024, 12, 31, tzinfo=UTC),
         )
         assert option.action_type == MitigationActionType.ALTERNATE_SUPPLIER
         assert option.estimated_cost_usd == 15000.0
@@ -191,7 +191,7 @@ class TestSchemas:
 
     def test_mitigation_option_validation(self) -> None:
         """Test MitigationOption validates bounds."""
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             MitigationOption(
                 action_type=MitigationActionType.EXPEDITE_SHIPPING,
                 description="Test",
@@ -199,7 +199,7 @@ class TestSchemas:
                 estimated_delay_reduction_days=5.0,
                 confidence=0.8,
             )
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             MitigationOption(
                 action_type=MitigationActionType.EXPEDITE_SHIPPING,
                 description="Test",
@@ -207,7 +207,7 @@ class TestSchemas:
                 estimated_delay_reduction_days=-1.0,  # Invalid
                 confidence=0.8,
             )
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             MitigationOption(
                 action_type=MitigationActionType.EXPEDITE_SHIPPING,
                 description="Test",
@@ -248,13 +248,13 @@ class TestSchemas:
             estimated_delay_reduction_days=5.0,
             confidence=0.8,
         )
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             Plan(
                 order_ids=["ORD-001"],
                 risk_score=1.5,  # Invalid > 1
                 options=[option],
             )
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             Plan(
                 order_ids=[],  # Invalid: min_length=1
                 risk_score=0.5,
@@ -280,7 +280,7 @@ class TestSchemas:
     def test_approval_decision_literal_validation(self) -> None:
         """Test ApprovalDecision validates decision literal."""
         plan_id = UUID("12345678-1234-5678-1234-567812345678")
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             ApprovalDecision(
                 plan_id=plan_id,
                 decision="maybe",  # Invalid literal
@@ -306,7 +306,7 @@ class TestSchemas:
 
     def test_agent_trace_status_validation(self) -> None:
         """Test AgentTrace validates status literal."""
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             AgentTrace(
                 agent_name="test",
                 run_id=UUID("11111111-2222-3333-4444-555555555555"),
@@ -450,7 +450,10 @@ class TestCompleteJson:
     """Tests for complete_json function with mocks."""
 
     @patch("core.llm.get_llm_client")
-    def test_complete_json_success(self, mock_get_client: MagicMock) -> None:
+    @patch("core.llm._llm_cache", new_callable=MagicMock)
+    def test_complete_json_success(
+        self, mock_cache: MagicMock, mock_get_client: MagicMock, tmp_path: Path
+    ) -> None:
         """Test successful complete_json call."""
         # Setup mock client
         mock_client = MagicMock()
@@ -460,8 +463,15 @@ class TestCompleteJson:
             '"top_3_shap_reasons": ["shipping_mode increases risk", "origin_country increases risk", "quantity decreases risk"]}'
         )
         mock_get_client.return_value = mock_client
+        # Cache miss
+        mock_cache.get.return_value = None
 
-        result = complete_json("Predict risk for ORD-001", RiskResult)
+        with patch("core.llm.settings") as mock_settings:
+            mock_settings.llm_max_retries = 3
+            mock_settings.llm_timeout_seconds = 30
+            mock_settings.llm_cache_dir = tmp_path / ".llm_cache"
+
+            result = complete_json("Predict risk for ORD-001", RiskResult)
 
         assert isinstance(result, RiskResult)
         assert result.order_id == "ORD-001"
@@ -469,7 +479,10 @@ class TestCompleteJson:
         mock_client.complete.assert_called_once()
 
     @patch("core.llm.get_llm_client")
-    def test_complete_json_with_system_prompt(self, mock_get_client: MagicMock) -> None:
+    @patch("core.llm._llm_cache", new_callable=MagicMock)
+    def test_complete_json_with_system_prompt(
+        self, mock_cache: MagicMock, mock_get_client: MagicMock, tmp_path: Path
+    ) -> None:
         """Test complete_json passes system prompt."""
         mock_client = MagicMock()
         mock_client.get_provider_name.return_value = "gemini"
@@ -477,16 +490,26 @@ class TestCompleteJson:
             '{"order_id": "ORD-001", "probability": 0.5, "anomaly_score": -0.1, "top_3_shap_reasons": ["reason"]}'
         )
         mock_get_client.return_value = mock_client
+        # Cache miss
+        mock_cache.get.return_value = None
 
-        result = complete_json("prompt", RiskResult, system_prompt="You are a risk analyst")
+        with patch("core.llm.settings") as mock_settings:
+            mock_settings.llm_max_retries = 3
+            mock_settings.llm_timeout_seconds = 30
+            mock_settings.llm_cache_dir = tmp_path / ".llm_cache"
+
+            result = complete_json("prompt", RiskResult, system_prompt="You are a risk analyst")
 
         assert isinstance(result, RiskResult)
         # Verify system prompt was passed
         call_args = mock_client.complete.call_args
-        assert call_args[1]["system_prompt"] == "You are a risk analyst"
+        assert call_args.kwargs["system_prompt"] == "You are a risk analyst"
 
     @patch("core.llm.get_llm_client")
-    def test_complete_json_validation_error_retry(self, mock_get_client: MagicMock) -> None:
+    @patch("core.llm._llm_cache", new_callable=MagicMock)
+    def test_complete_json_validation_error_retry(
+        self, mock_cache: MagicMock, mock_get_client: MagicMock, tmp_path: Path
+    ) -> None:
         """Test complete_json retries on validation error then succeeds."""
         mock_client = MagicMock()
         mock_client.get_provider_name.return_value = "gemini"
@@ -496,11 +519,13 @@ class TestCompleteJson:
             '{"order_id": "ORD-001", "probability": 0.5, "anomaly_score": -0.1, "top_3_shap_reasons": ["reason"]}',
         ]
         mock_get_client.return_value = mock_client
+        # Cache miss
+        mock_cache.get.return_value = None
 
         with patch("core.llm.settings") as mock_settings:
             mock_settings.llm_max_retries = 3
             mock_settings.llm_timeout_seconds = 30
-            mock_settings.llm_cache_dir = Path(".llm_cache")
+            mock_settings.llm_cache_dir = tmp_path / ".llm_cache"
 
             result = complete_json("prompt", RiskResult)
 
@@ -509,7 +534,10 @@ class TestCompleteJson:
             assert mock_client.complete.call_count == 2
 
     @patch("core.llm.get_llm_client")
-    def test_complete_json_rate_limit_retry(self, mock_get_client: MagicMock) -> None:
+    @patch("core.llm._llm_cache", new_callable=MagicMock)
+    def test_complete_json_rate_limit_retry(
+        self, mock_cache: MagicMock, mock_get_client: MagicMock, tmp_path: Path
+    ) -> None:
         """Test complete_json retries on rate limit then succeeds."""
         mock_client = MagicMock()
         mock_client.get_provider_name.return_value = "gemini"
@@ -519,11 +547,13 @@ class TestCompleteJson:
             '{"order_id": "ORD-001", "probability": 0.5, "anomaly_score": -0.1, "top_3_shap_reasons": ["reason"]}',
         ]
         mock_get_client.return_value = mock_client
+        # Cache miss
+        mock_cache.get.return_value = None
 
         with patch("core.llm.settings") as mock_settings:
             mock_settings.llm_max_retries = 3
             mock_settings.llm_timeout_seconds = 30
-            mock_settings.llm_cache_dir = Path(".llm_cache")
+            mock_settings.llm_cache_dir = tmp_path / ".llm_cache"
 
             result = complete_json("prompt", RiskResult)
 
@@ -531,18 +561,23 @@ class TestCompleteJson:
             assert mock_client.complete.call_count == 2
 
     @patch("core.llm.get_llm_client")
-    def test_complete_json_max_retries_exceeded(self, mock_get_client: MagicMock) -> None:
+    @patch("core.llm._llm_cache", new_callable=MagicMock)
+    def test_complete_json_max_retries_exceeded(
+        self, mock_cache: MagicMock, mock_get_client: MagicMock, tmp_path: Path
+    ) -> None:
         """Test complete_json raises after max retries exceeded."""
         mock_client = MagicMock()
         mock_client.get_provider_name.return_value = "gemini"
         # Always return invalid JSON
         mock_client.complete.return_value = '{"order_id": "ORD-001", "probability": 1.5}'
         mock_get_client.return_value = mock_client
+        # Cache miss
+        mock_cache.get.return_value = None
 
         with patch("core.llm.settings") as mock_settings:
             mock_settings.llm_max_retries = 2
             mock_settings.llm_timeout_seconds = 30
-            mock_settings.llm_cache_dir = Path(".llm_cache")
+            mock_settings.llm_cache_dir = tmp_path / ".llm_cache"
 
             with pytest.raises(LLMValidationError):
                 complete_json("prompt", RiskResult)
@@ -551,17 +586,22 @@ class TestCompleteJson:
             assert mock_client.complete.call_count == 2
 
     @patch("core.llm.get_llm_client")
-    def test_complete_json_provider_error_no_retry(self, mock_get_client: MagicMock) -> None:
+    @patch("core.llm._llm_cache", new_callable=MagicMock)
+    def test_complete_json_provider_error_no_retry(
+        self, mock_cache: MagicMock, mock_get_client: MagicMock, tmp_path: Path
+    ) -> None:
         """Test complete_json doesn't retry on provider errors."""
         mock_client = MagicMock()
         mock_client.get_provider_name.return_value = "gemini"
         mock_client.complete.side_effect = LLMProviderError("API Error", status_code=500, provider="gemini")
         mock_get_client.return_value = mock_client
+        # Cache miss
+        mock_cache.get.return_value = None
 
         with patch("core.llm.settings") as mock_settings:
             mock_settings.llm_max_retries = 3
             mock_settings.llm_timeout_seconds = 30
-            mock_settings.llm_cache_dir = Path(".llm_cache")
+            mock_settings.llm_cache_dir = tmp_path / ".llm_cache"
 
             with pytest.raises(LLMProviderError):
                 complete_json("prompt", RiskResult)
@@ -597,7 +637,6 @@ class TestGetLLMClient:
 
         client = get_llm_client()
 
-        from core.llm import GeminiClient
         assert isinstance(client, GeminiClient)
 
     @patch("core.llm.settings")
@@ -609,7 +648,6 @@ class TestGetLLMClient:
 
         client = get_llm_client()
 
-        from core.llm import GroqClient
         assert isinstance(client, GroqClient)
 
     @patch("core.llm.settings")

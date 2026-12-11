@@ -7,24 +7,43 @@ import json
 import logging
 import time
 from abc import ABC, abstractmethod
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, TypeVar, Generic
+from typing import Any, Literal, TypeVar, cast
+from uuid import UUID
 
 import httpx
 from pydantic import BaseModel, ValidationError
 from tenacity import (
+    before_sleep_log,
     retry,
+    retry_if_exception_type,
     stop_after_attempt,
     wait_exponential_jitter,
-    retry_if_exception_type,
-    before_sleep_log,
 )
 
 from core.config import settings
+from schemas import (
+    AgentTrace,
+    ApprovalDecision,
+    MitigationActionType,
+    MitigationOption,
+    NewsEvent,
+    NewsEventSeverity,
+    NewsEventType,
+    Order,
+    Plan,
+    PlanStatus,
+    RiskResult,
+)
 
 log = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
+
+# HTTP status code constants
+HTTP_TOO_MANY_REQUESTS = 429
+HTTP_BAD_REQUEST = 400
 
 
 class LLMError(Exception):
@@ -120,10 +139,10 @@ class GeminiClient(BaseLLMClient):
         except httpx.RequestError as e:
             raise LLMProviderError(f"Gemini request failed: {e}", provider="gemini") from e
 
-        if response.status_code == 429:
+        if response.status_code == HTTP_TOO_MANY_REQUESTS:
             retry_after = float(response.headers.get("Retry-After", 60))
             raise LLMRateLimitError("Gemini rate limit exceeded", retry_after=retry_after)
-        if response.status_code >= 400:
+        if response.status_code >= HTTP_BAD_REQUEST:
             raise LLMProviderError(
                 f"Gemini API error: {response.status_code} - {response.text}",
                 status_code=response.status_code,
@@ -144,7 +163,7 @@ class GeminiClient(BaseLLMClient):
             parts = content.get("parts", [])
             if not parts:
                 raise LLMProviderError("No parts in Gemini response", provider="gemini")
-            return parts[0].get("text", "")
+            return cast(str, parts[0].get("text", ""))
         except (KeyError, IndexError) as e:
             raise LLMProviderError(f"Unexpected Gemini response structure: {e}", provider="gemini") from e
 
@@ -186,10 +205,10 @@ class GroqClient(BaseLLMClient):
         except httpx.RequestError as e:
             raise LLMProviderError(f"Groq request failed: {e}", provider="groq") from e
 
-        if response.status_code == 429:
+        if response.status_code == HTTP_TOO_MANY_REQUESTS:
             retry_after = float(response.headers.get("Retry-After", 60))
             raise LLMRateLimitError("Groq rate limit exceeded", retry_after=retry_after)
-        if response.status_code >= 400:
+        if response.status_code >= HTTP_BAD_REQUEST:
             raise LLMProviderError(
                 f"Groq API error: {response.status_code} - {response.text}",
                 status_code=response.status_code,
@@ -206,7 +225,7 @@ class GroqClient(BaseLLMClient):
             if not choices:
                 raise LLMProviderError("No choices in Groq response", provider="groq")
             message = choices[0].get("message", {})
-            return message.get("content", "")
+            return cast(str, message.get("content", ""))
         except (KeyError, IndexError) as e:
             raise LLMProviderError(f"Unexpected Groq response structure: {e}", provider="groq") from e
 
@@ -252,7 +271,7 @@ class LLMCache:
             # Verify schema matches
             if data.get("schema") == schema.__name__:
                 log.debug("Cache hit for key %s", key)
-                return data.get("response")
+                return cast(str | None, data.get("response"))
         except (json.JSONDecodeError, OSError) as e:
             log.warning("Failed to read cache file %s: %s", cache_file, e)
 
@@ -286,9 +305,9 @@ class FakeLLM:
 
     def complete_json(
         self,
-        prompt: str,
+        prompt: str,  # noqa: ARG002
         schema: type[T],
-        system_prompt: str | None = None,
+        system_prompt: str | None = None,  # noqa: ARG002
     ) -> T:
         """Return a deterministic valid instance of the requested schema."""
         self._counter += 1
@@ -298,122 +317,127 @@ class FakeLLM:
 
     def _create_deterministic_instance(self, schema: type[T], counter: int) -> T:
         """Create a deterministic instance for the given schema."""
-        from datetime import datetime, timedelta
-        from uuid import UUID
-        from schemas import (
-            Order,
-            RiskResult,
-            NewsEvent,
-            NewsEventType,
-            NewsEventSeverity,
-            MitigationOption,
-            MitigationActionType,
-            Plan,
-            PlanStatus,
-            ApprovalDecision,
-            AgentTrace,
-        )
+        # Schema-to-builder dispatch dictionary
+        builders: dict[str, Any] = {
+            "Order": self._build_order,
+            "RiskResult": self._build_risk_result,
+            "NewsEvent": self._build_news_event,
+            "MitigationOption": self._build_mitigation_option,
+            "Plan": self._build_plan,
+            "ApprovalDecision": self._build_approval_decision,
+            "AgentTrace": self._build_agent_trace,
+        }
 
-        # Use schema name to determine what to return
-        schema_name = schema.__name__
-
-        if schema_name == "Order":
-            return Order(
-                order_id=f"ORD-{counter:06d}",
-                customer_id=f"CUST-{counter:04d}",
-                product_id=f"PROD-{counter:04d}",
-                quantity=100 + (counter * 7) % 500,
-                scheduled_ship_date=datetime(2024, 1, 15) + timedelta(days=counter % 30),
-                promised_delivery_date=datetime(2024, 1, 25) + timedelta(days=counter % 30),
-                shipping_mode=["Standard", "Express", "Overnight"][counter % 3],
-                origin_country=["China", "Taiwan", "Malaysia", "USA"][counter % 4],
-                destination_country=["USA", "Germany", "Japan"][counter % 3],
-                order_value_usd=1000.0 + (counter * 137) % 50000,
-            )  # type: ignore[return-value]
-
-        elif schema_name == "RiskResult":
-            return RiskResult(
-                order_id=f"ORD-{counter:06d}",
-                probability=0.1 + (counter * 0.07) % 0.8,
-                anomaly_score=-0.5 - (counter * 0.03) % 1.0,
-                top_3_shap_reasons=[
-                    f"shipping_mode_Express increases late delivery risk (SHAP: {0.15 + counter * 0.01:.3f})",
-                    f"origin_country_China increases late delivery risk (SHAP: {0.12 + counter * 0.01:.3f})",
-                    f"quantity decreases late delivery risk (SHAP: {-0.08 - counter * 0.005:.3f})",
-                ],
-            )  # type: ignore[return-value]
-
-        elif schema_name == "NewsEvent":
-            return NewsEvent(
-                title=f"Supply Chain Disruption Event #{counter}",
-                summary=f"Reported disruption affecting electronics supply chain in region {counter % 5}.",
-                event_type=list(NewsEventType)[counter % len(NewsEventType)],
-                severity=list(NewsEventSeverity)[counter % len(NewsEventSeverity)],
-                affected_countries=["China", "Taiwan"] if counter % 2 == 0 else ["USA", "Germany"],
-                affected_regions=["East Asia", "Southeast Asia"][counter % 2 :],
-                affected_ports=["Shanghai", "Shenzhen"] if counter % 2 == 0 else ["Los Angeles", "Rotterdam"],
-                published_at=datetime(2024, 1, 1) + timedelta(days=counter % 365),
-                source_url=f"https://example.com/news/{counter}",
-                source_name="Supply Chain News",
-                relevance_score=0.5 + (counter * 0.1) % 0.5,
-            )  # type: ignore[return-value]
-
-        elif schema_name == "MitigationOption":
-            return MitigationOption(
-                action_type=list(MitigationActionType)[counter % len(MitigationActionType)],
-                description=f"Mitigation action {counter}: Switch to alternate supplier in {['Vietnam', 'Mexico', 'India'][counter % 3]}",
-                estimated_cost_usd=5000.0 + (counter * 1237) % 50000,
-                estimated_delay_reduction_days=2.0 + (counter * 0.5) % 14.0,
-                confidence=0.6 + (counter * 0.03) % 0.4,
-                affected_orders=[f"ORD-{(counter + i) % 100:06d}" for i in range(1 + counter % 3)],
-                required_approvals=["Procurement Manager", "VP Supply Chain"][: 1 + counter % 2],
-                implementation_lead_time_days=1.0 + (counter * 0.3) % 7.0,
-                valid_until=datetime(2024, 12, 31),
-            )  # type: ignore[return-value]
-
-        elif schema_name == "Plan":
-            option = self._create_deterministic_instance(MitigationOption, counter)
-            return Plan(
-                order_ids=[f"ORD-{(counter + i) % 100:06d}" for i in range(1 + counter % 3)],
-                risk_score=0.3 + (counter * 0.05) % 0.7,
-                status=list(PlanStatus)[counter % len(PlanStatus)],
-                options=[option],
-                recommended_option_id=option.action_id,
-                total_estimated_cost_usd=option.estimated_cost_usd,
-                total_estimated_delay_reduction_days=option.estimated_delay_reduction_days,
-                notes=f"Auto-generated plan #{counter} for testing",
-            )  # type: ignore[return-value]
-
-        elif schema_name == "ApprovalDecision":
-            return ApprovalDecision(
-                plan_id=UUID("12345678-1234-5678-1234-567812345678"),
-                decision=["approve", "reject", "request_changes"][counter % 3],
-                decided_by=["Procurement Manager", "VP Supply Chain", "Director Operations"][counter % 3],
-                comments=f"Decision #{counter}: {'Approved' if counter % 3 == 0 else 'Rejected'} based on cost-benefit analysis.",
-                selected_option_id=UUID("87654321-4321-8765-4321-876543218765") if counter % 3 == 0 else None,
-            )  # type: ignore[return-value]
-
-        elif schema_name == "AgentTrace":
-            return AgentTrace(
-                agent_name=f"test_agent_{counter % 5}",
-                run_id=UUID("11111111-2222-3333-4444-555555555555"),
-                input_data={"prompt": f"test prompt {counter}", "schema": schema_name},
-                output_data={"result": f"test result {counter}"},
-                tools_used=["tool_a", "tool_b"][: 1 + counter % 2],
-                llm_calls=1 + counter % 3,
-                tokens_used=100 + counter * 50,
-                duration_ms=500.0 + counter * 100.0,
-                status=["success", "error", "partial"][counter % 3],
-                error_message="Test error" if counter % 3 == 1 else None,
-                completed_at=datetime.utcnow() if counter % 3 != 1 else None,
-            )  # type: ignore[return-value]
+        builder = builders.get(schema.__name__)
+        if builder is not None:
+            return cast(T, builder(counter))
 
         # Fallback: try to create with defaults
         try:
-            return schema()  # type: ignore[return-value]
+            return schema()
         except Exception:
             # Last resort: return a minimal valid instance if possible
-            raise ValueError(f"Cannot create deterministic instance for schema: {schema_name}")
+            raise ValueError(f"Cannot create deterministic instance for schema: {schema.__name__}") from None
+
+    def _build_order(self, counter: int) -> Order:
+        return Order(
+            order_id=f"ORD-{counter:06d}",
+            customer_id=f"CUST-{counter:04d}",
+            product_id=f"PROD-{counter:04d}",
+            quantity=100 + (counter * 7) % 500,
+            scheduled_ship_date=datetime(2024, 1, 15, tzinfo=UTC) + timedelta(days=counter % 30),
+            promised_delivery_date=datetime(2024, 1, 25, tzinfo=UTC) + timedelta(days=counter % 30),
+            shipping_mode=["Standard", "Express", "Overnight"][counter % 3],
+            origin_country=["China", "Taiwan", "Malaysia", "USA"][counter % 4],
+            destination_country=["USA", "Germany", "Japan"][counter % 3],
+            order_value_usd=1000.0 + (counter * 137) % 50000,
+        )
+
+    def _build_risk_result(self, counter: int) -> RiskResult:
+        return RiskResult(
+            order_id=f"ORD-{counter:06d}",
+            probability=0.1 + (counter * 0.07) % 0.8,
+            anomaly_score=-0.5 - (counter * 0.03) % 1.0,
+            top_3_shap_reasons=[
+                f"shipping_mode_Express increases late delivery risk (SHAP: {0.15 + counter * 0.01:.3f})",
+                f"origin_country_China increases late delivery risk (SHAP: {0.12 + counter * 0.01:.3f})",
+                f"quantity decreases late delivery risk (SHAP: {-0.08 - counter * 0.005:.3f})",
+            ],
+        )
+
+    def _build_news_event(self, counter: int) -> NewsEvent:
+        return NewsEvent(
+            title=f"Supply Chain Disruption Event #{counter}",
+            summary=f"Reported disruption affecting electronics supply chain in region {counter % 5}.",
+            event_type=list(NewsEventType)[counter % len(NewsEventType)],
+            severity=list(NewsEventSeverity)[counter % len(NewsEventSeverity)],
+            affected_countries=["China", "Taiwan"] if counter % 2 == 0 else ["USA", "Germany"],
+            affected_regions=["East Asia", "Southeast Asia"][counter % 2 :],
+            affected_ports=["Shanghai", "Shenzhen"] if counter % 2 == 0 else ["Los Angeles", "Rotterdam"],
+            published_at=datetime(2024, 1, 1, tzinfo=UTC) + timedelta(days=counter % 365),
+            source_url=f"https://example.com/news/{counter}",
+            source_name="Supply Chain News",
+            relevance_score=0.5 + (counter * 0.1) % 0.5,
+        )
+
+    def _build_mitigation_option(self, counter: int) -> MitigationOption:
+        return MitigationOption(
+            action_type=list(MitigationActionType)[counter % len(MitigationActionType)],
+            description=f"Mitigation action {counter}: Switch to alternate supplier in {['Vietnam', 'Mexico', 'India'][counter % 3]}",
+            estimated_cost_usd=5000.0 + (counter * 1237) % 50000,
+            estimated_delay_reduction_days=2.0 + (counter * 0.5) % 14.0,
+            confidence=0.6 + (counter * 0.03) % 0.4,
+            affected_orders=[f"ORD-{(counter + i) % 100:06d}" for i in range(1 + counter % 3)],
+            required_approvals=["Procurement Manager", "VP Supply Chain"][: 1 + counter % 2],
+            implementation_lead_time_days=1.0 + (counter * 0.3) % 7.0,
+            valid_until=datetime(2024, 12, 31, tzinfo=UTC),
+        )
+
+    def _build_plan(self, counter: int) -> Plan:
+        option = self._build_mitigation_option(counter)
+        return Plan(
+            order_ids=[f"ORD-{(counter + i) % 100:06d}" for i in range(1 + counter % 3)],
+            risk_score=0.3 + (counter * 0.05) % 0.7,
+            status=list(PlanStatus)[counter % len(PlanStatus)],
+            options=[option],
+            recommended_option_id=option.action_id,
+            total_estimated_cost_usd=option.estimated_cost_usd,
+            total_estimated_delay_reduction_days=option.estimated_delay_reduction_days,
+            notes=f"Auto-generated plan #{counter} for testing",
+        )
+
+    def _build_approval_decision(self, counter: int) -> ApprovalDecision:
+        decision_list: list[Literal["approve", "reject", "request_changes"]] = [
+            "approve", "reject", "request_changes"
+        ]
+        decided_by_list: list[str] = [
+            "Procurement Manager", "VP Supply Chain", "Director Operations"
+        ]
+        return ApprovalDecision(
+            plan_id=UUID("12345678-1234-5678-1234-567812345678"),
+            decision=decision_list[counter % 3],
+            decided_by=decided_by_list[counter % 3],
+            comments=f"Decision #{counter}: {'Approved' if counter % 3 == 0 else 'Rejected'} based on cost-benefit analysis.",
+            selected_option_id=UUID("87654321-4321-8765-4321-876543218765") if counter % 3 == 0 else None,
+        )
+
+    def _build_agent_trace(self, counter: int) -> AgentTrace:
+        status_list: list[Literal["success", "error", "partial"]] = [
+            "success", "error", "partial"
+        ]
+        return AgentTrace(
+            agent_name=f"test_agent_{counter % 5}",
+            run_id=UUID("11111111-2222-3333-4444-555555555555"),
+            input_data={"prompt": f"test prompt {counter}", "schema": "AgentTrace"},
+            output_data={"result": f"test result {counter}"},
+            tools_used=["tool_a", "tool_b"][: 1 + counter % 2],
+            llm_calls=1 + counter % 3,
+            tokens_used=100 + counter * 50,
+            duration_ms=500.0 + counter * 100.0,
+            status=status_list[counter % 3],
+            error_message="Test error" if counter % 3 == 1 else None,
+            completed_at=datetime.now(UTC) if counter % 3 != 1 else None,
+        )
 
 
 # Global cache instance
@@ -430,7 +454,7 @@ def _validate_response(response_text: str, schema: type[T]) -> T:
     try:
         return schema.model_validate(data)
     except ValidationError as e:
-        raise LLMValidationError(f"Response validation failed: {e}", validation_errors=e.errors()) from e
+        raise LLMValidationError(f"Response validation failed: {e}", validation_errors=[dict(err) for err in e.errors()]) from e
 
 
 def _call_with_retry(
@@ -457,12 +481,15 @@ def _call_with_retry(
             return _validate_response(cached, schema)
 
         log.info("Calling %s LLM for %s (attempt)", client.get_provider_name(), schema.__name__)
-        response_text = client.complete(prompt, system_prompt)
+        response_text = client.complete(prompt, system_prompt=system_prompt)
 
-        # Cache the raw response
+        # Validate response BEFORE caching to avoid caching invalid responses
+        validated = _validate_response(response_text, schema)
+
+        # Cache the validated response (serialized to JSON)
         _llm_cache.set(prompt, schema, response_text, system_prompt)
 
-        return _validate_response(response_text, schema)
+        return validated
 
     return _do_call()
 
