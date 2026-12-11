@@ -899,8 +899,10 @@ class TestLangfuseHelper:
             settings.langfuse_public_key = original_public
             settings.langfuse_secret_key = original_secret
 
-    def test_trace_workflow_no_keys(self) -> None:
+    def test_trace_workflow_no_keys(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Test trace_workflow returns None when Langfuse not configured."""
+        monkeypatch.setattr(settings, "langfuse_public_key", None)
+        monkeypatch.setattr(settings, "langfuse_secret_key", None)
         graph_module._lf_client = None
         graph_module._lf_initialized = False
 

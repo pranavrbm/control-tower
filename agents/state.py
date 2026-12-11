@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from operator import add
 from typing import Annotated, Any, TypedDict
 
 from optimizer.mitigation_solver import OptimizationResult
@@ -14,6 +13,21 @@ from schemas import (
     Plan,
     RiskResult,
 )
+
+
+def _merge_traces(
+    existing: list[AgentTrace],
+    new: list[AgentTrace],
+) -> list[AgentTrace]:
+    """Append only unseen traces so full-state returns do not duplicate history."""
+    seen = {t.model_dump_json() for t in existing}
+    merged = list(existing)
+    for trace in new:
+        key = trace.model_dump_json()
+        if key not in seen:
+            seen.add(key)
+            merged.append(trace)
+    return merged
 
 
 class ControlTowerState(TypedDict, total=False):
@@ -54,7 +68,7 @@ class ControlTowerState(TypedDict, total=False):
     plan: Plan
     approval_decision: ApprovalDecision
     execution_summary: str
-    traces: Annotated[list[AgentTrace], add]
+    traces: Annotated[list[AgentTrace], _merge_traces]
     use_fake_llm: bool
 
 

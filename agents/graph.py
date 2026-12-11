@@ -84,7 +84,7 @@ def trace_workflow(name: str, **metadata: Any) -> Any | None:
         return None
 
     try:
-        return client.start_span(name=name, metadata=metadata)
+        return client.start_observation(name=name, metadata=metadata)
     except Exception as e:
         log.warning("Failed to create Langfuse span: %s", e)
         return None
@@ -272,6 +272,8 @@ async def run_workflow(  # noqa: PLR0913, PLR0917
         if lf_trace:
             with contextlib.suppress(Exception):
                 lf_trace.end()
+                if (lf_client := get_langfuse_client()) is not None:
+                    lf_client.flush()
 
     return dict(result)
 
@@ -313,6 +315,8 @@ async def resume_workflow(
         if lf_trace:
             with contextlib.suppress(Exception):
                 lf_trace.end()
+                if (lf_client := get_langfuse_client()) is not None:
+                    lf_client.flush()
 
     return dict(result)
 
