@@ -1,0 +1,40 @@
+{
+  "num_orders": 10,
+  "policies": {
+    "no_mitigation": {
+      "policy": "no_mitigation",
+      "total_cost_usd": 0.0,
+      "total_expected_penalty_usd": 157.99200363600002,
+      "total_objective_usd": 157.99200363600002,
+      "total_delay_reduction_days": 0.0,
+      "mitigated_orders": 0,
+      "avg_latency_ms": 0.0002833010512404144
+    },
+    "always_expedite": {
+      "policy": "always_expedite",
+      "total_cost_usd": 157.99200363600002,
+      "total_expected_penalty_usd": 63.1968014544,
+      "total_objective_usd": 221.18880509040002,
+      "total_delay_reduction_days": 4.8,
+      "mitigated_orders": 4,
+      "avg_latency_ms": 0.0005460999091155827
+    },
+    "control_tower": {
+      "policy": "control_tower",
+      "total_cost_usd": 0.0,
+      "total_expected_penalty_usd": 157.99200363600002,
+      "total_objective_usd": 157.99200363600002,
+      "total_delay_reduction_days": 0.0,
+      "mitigated_orders": 0,
+      "avg_latency_ms": 3.6353887000586838
+    }
+  },
+  "summary": {
+    "cost_savings_vs_heuristic_pct": 28.57,
+    "penalty_reduction_vs_baseline_pct": 0.0,
+    "control_tower_objective_usd": 157.99200363600002,
+    "no_mitigation_objective_usd": 157.99200363600002,
+    "always_expedite_objective_usd": 221.18880509040002
+  },
+  "generated_at": "2026-12-11T14:41:32.891638+00:00"
+}
