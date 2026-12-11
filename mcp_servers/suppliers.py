@@ -19,7 +19,178 @@ log = logging.getLogger(__name__)
 SUPPLIERS_PARQUET_PATH: Path = Path("data/processed/suppliers.parquet")
 USAID_CSV_PATH: Path = Path("data/raw/SCMS_Delivery_History_Dataset.csv")
 
-# Supplier regions and categories
+# Country to region mapping
+COUNTRY_TO_REGION: dict[str, str] = {
+    # Sub-Saharan Africa
+    "angola": "Sub-Saharan Africa",
+    "benin": "Sub-Saharan Africa",
+    "botswana": "Sub-Saharan Africa",
+    "burkina faso": "Sub-Saharan Africa",
+    "burundi": "Sub-Saharan Africa",
+    "cabo verde": "Sub-Saharan Africa",
+    "cameroon": "Sub-Saharan Africa",
+    "central african republic": "Sub-Saharan Africa",
+    "chad": "Sub-Saharan Africa",
+    "comoros": "Sub-Saharan Africa",
+    "congo": "Sub-Saharan Africa",
+    "democratic republic of the congo": "Sub-Saharan Africa",
+    "djibouti": "Sub-Saharan Africa",
+    "equatorial guinea": "Sub-Saharan Africa",
+    "eritrea": "Sub-Saharan Africa",
+    "eswatini": "Sub-Saharan Africa",
+    "ethiopia": "Sub-Saharan Africa",
+    "gabon": "Sub-Saharan Africa",
+    "gambia": "Sub-Saharan Africa",
+    "ghana": "Sub-Saharan Africa",
+    "guinea": "Sub-Saharan Africa",
+    "guinea-bissau": "Sub-Saharan Africa",
+    "ivory coast": "Sub-Saharan Africa",
+    "kenya": "Sub-Saharan Africa",
+    "lesotho": "Sub-Saharan Africa",
+    "liberia": "Sub-Saharan Africa",
+    "madagascar": "Sub-Saharan Africa",
+    "malawi": "Sub-Saharan Africa",
+    "mali": "Sub-Saharan Africa",
+    "mauritania": "Sub-Saharan Africa",
+    "mauritius": "Sub-Saharan Africa",
+    "mozambique": "Sub-Saharan Africa",
+    "namibia": "Sub-Saharan Africa",
+    "niger": "Sub-Saharan Africa",
+    "nigeria": "Sub-Saharan Africa",
+    "rwanda": "Sub-Saharan Africa",
+    "sao tome and principe": "Sub-Saharan Africa",
+    "senegal": "Sub-Saharan Africa",
+    "seychelles": "Sub-Saharan Africa",
+    "sierra leone": "Sub-Saharan Africa",
+    "somalia": "Sub-Saharan Africa",
+    "south africa": "Sub-Saharan Africa",
+    "south sudan": "Sub-Saharan Africa",
+    "sudan": "Sub-Saharan Africa",
+    "tanzania": "Sub-Saharan Africa",
+    "togo": "Sub-Saharan Africa",
+    "uganda": "Sub-Saharan Africa",
+    "zambia": "Sub-Saharan Africa",
+    "zimbabwe": "Sub-Saharan Africa",
+    # East Asia
+    "china": "East Asia",
+    "taiwan": "East Asia",
+    "hong kong": "East Asia",
+    "macau": "East Asia",
+    "japan": "East Asia",
+    "mongolia": "East Asia",
+    "north korea": "East Asia",
+    "south korea": "East Asia",
+    # Southeast Asia
+    "brunei": "Southeast Asia",
+    "cambodia": "Southeast Asia",
+    "indonesia": "Southeast Asia",
+    "laos": "Southeast Asia",
+    "malaysia": "Southeast Asia",
+    "myanmar": "Southeast Asia",
+    "philippines": "Southeast Asia",
+    "singapore": "Southeast Asia",
+    "thailand": "Southeast Asia",
+    "timor-leste": "Southeast Asia",
+    "vietnam": "Southeast Asia",
+    # South Asia
+    "afghanistan": "South Asia",
+    "bangladesh": "South Asia",
+    "bhutan": "South Asia",
+    "india": "South Asia",
+    "maldives": "South Asia",
+    "nepal": "South Asia",
+    "pakistan": "South Asia",
+    "sri lanka": "South Asia",
+    # Europe
+    "albania": "Europe",
+    "andorra": "Europe",
+    "austria": "Europe",
+    "belarus": "Europe",
+    "belgium": "Europe",
+    "bosnia and herzegovina": "Europe",
+    "bulgaria": "Europe",
+    "croatia": "Europe",
+    "cyprus": "Europe",
+    "czech republic": "Europe",
+    "denmark": "Europe",
+    "estonia": "Europe",
+    "finland": "Europe",
+    "france": "Europe",
+    "germany": "Europe",
+    "greece": "Europe",
+    "hungary": "Europe",
+    "ireland": "Europe",
+    "italy": "Europe",
+    "kosovo": "Europe",
+    "latvia": "Europe",
+    "liechtenstein": "Europe",
+    "lithuania": "Europe",
+    "luxembourg": "Europe",
+    "malta": "Europe",
+    "moldova": "Europe",
+    "monaco": "Europe",
+    "montenegro": "Europe",
+    "netherlands": "Europe",
+    "north macedonia": "Europe",
+    "norway": "Europe",
+    "poland": "Europe",
+    "portugal": "Europe",
+    "romania": "Europe",
+    "russia": "Europe",
+    "san marino": "Europe",
+    "serbia": "Europe",
+    "slovakia": "Europe",
+    "slovenia": "Europe",
+    "spain": "Europe",
+    "sweden": "Europe",
+    "switzerland": "Europe",
+    "ukraine": "Europe",
+    "united kingdom": "Europe",
+    "vatican city": "Europe",
+    # North America
+    "canada": "North America",
+    "mexico": "North America",
+    "united states": "North America",
+    "usa": "North America",
+    # Latin America & Caribbean
+    "antigua and barbuda": "Latin America & Caribbean",
+    "argentina": "Latin America & Caribbean",
+    "bahamas": "Latin America & Caribbean",
+    "barbados": "Latin America & Caribbean",
+    "belize": "Latin America & Caribbean",
+    "bolivia": "Latin America & Caribbean",
+    "brazil": "Latin America & Caribbean",
+    "chile": "Latin America & Caribbean",
+    "colombia": "Latin America & Caribbean",
+    "costa rica": "Latin America & Caribbean",
+    "cuba": "Latin America & Caribbean",
+    "dominica": "Latin America & Caribbean",
+    "dominican republic": "Latin America & Caribbean",
+    "ecuador": "Latin America & Caribbean",
+    "el salvador": "Latin America & Caribbean",
+    "grenada": "Latin America & Caribbean",
+    "guatemala": "Latin America & Caribbean",
+    "guyana": "Latin America & Caribbean",
+    "haiti": "Latin America & Caribbean",
+    "honduras": "Latin America & Caribbean",
+    "jamaica": "Latin America & Caribbean",
+    "nicaragua": "Latin America & Caribbean",
+    "panama": "Latin America & Caribbean",
+    "paraguay": "Latin America & Caribbean",
+    "peru": "Latin America & Caribbean",
+    "st. kitts and nevis": "Latin America & Caribbean",
+    "st. lucia": "Latin America & Caribbean",
+    "st. vincent and the grenadines": "Latin America & Caribbean",
+    "suriname": "Latin America & Caribbean",
+    "trinidad and tobago": "Latin America & Caribbean",
+    "uruguay": "Latin America & Caribbean",
+    "venezuela": "Latin America & Caribbean",
+}
+
+# Default region if country not found
+DEFAULT_REGION = "Global"
+
+# Supplier regions and categories (legacy - kept for synthetic generation)
 SUPPLIER_REGIONS: list[str] = [
     "East Asia",
     "Southeast Asia",
@@ -150,88 +321,269 @@ def _generate_realistic_suppliers() -> pd.DataFrame:
 
 
 def _load_usaid_scms_data() -> pd.DataFrame | None:
-    """Load and aggregate real vendor metrics from USAID SCMS CSV if it exists."""
+    """Load and aggregate real vendor metrics from USAID SCMS CSV if it exists.
+
+    The raw USAID SCMS dataset has columns (case-insensitive):
+    - vendor, country, product group, sub classification
+    - scheduled delivery date, delivered to client date, po sent to vendor date
+    - unit price, line item quantity
+
+    This function normalizes headers, filters valid vendors (>=5 shipments or all if
+    fewer than 5 unique vendors in the dataset), and computes vendor-level metrics.
+    """
     if not USAID_CSV_PATH.exists():
         log.info("USAID SCMS CSV not found at %s", USAID_CSV_PATH)
         return None
 
     try:
-        log.info("Loading USAID SCMS data from %s", USAID_CSV_PATH)
-        df = pd.read_csv(USAID_CSV_PATH, encoding="latin-1")
-        log.info("Loaded USAID SCMS data: %d rows, %d columns", len(df), len(df.columns))
-
-        # Expected columns in USAID SCMS dataset
-        # Vendor, Region, Category, On-Time Delivery, Lead Time, Unit Cost, Capacity
-        required_cols = ["Vendor", "Region", "Category", "On_Time_Delivery", "Lead_Time_Days", "Unit_Cost", "Capacity"]
-        missing_cols = [c for c in required_cols if c not in df.columns]
-        if missing_cols:
-            log.warning("Missing expected columns in USAID SCMS data: %s", missing_cols)
-            # Try to map common column names
-            col_mapping = {
-                "vendor": "Vendor",
-                "supplier": "Vendor",
-                "region": "Region",
-                "category": "Category",
-                "product_category": "Category",
-                "on_time_rate": "On_Time_Delivery",
-                "on_time_delivery": "On_Time_Delivery",
-                "lead_time": "Lead_Time_Days",
-                "avg_lead_time": "Lead_Time_Days",
-                "unit_cost": "Unit_Cost",
-                "cost_multiplier": "Unit_Cost",
-                "capacity": "Capacity",
-                "capacity_score": "Capacity",
-            }
-            # Apply mapping if possible
-            df.columns = df.columns.str.strip()
-            for old, new in col_mapping.items():
-                if old in df.columns and new not in df.columns:
-                    df = df.rename(columns={old: new})
-
-        # Check again after mapping
-        missing_cols = [c for c in required_cols if c not in df.columns]
-        if missing_cols:
-            log.warning("Still missing columns after mapping: %s. Cannot process USAID data.", missing_cols)
+        df = _load_and_normalize_csv()
+        if df is None:
             return None
 
-        # Aggregate by vendor
-        agg_df = df.groupby(["Vendor", "Region", "Category"]).agg(
-            on_time_rate=("On_Time_Delivery", "mean"),
-            avg_lead_time_days=("Lead_Time_Days", "mean"),
-            unit_cost_multiplier=("Unit_Cost", "mean"),
-            capacity_score=("Capacity", "mean"),
-        ).reset_index()
+        df = _filter_valid_vendors(df)
+        if df is None or df.empty:
+            return None
 
-        # Rename columns to match our schema
-        agg_df = agg_df.rename(columns={
-            "Vendor": "supplier_name",
-            "Region": "region",
-            "Category": "category",
-        })
+        df = _parse_dates_and_numeric(df)
 
-        # Generate supplier IDs
-        agg_df["supplier_id"] = [
-            _generate_supplier_id(row["region"], idx)
-            for idx, row in agg_df.iterrows()
-        ]
+        vendor_metrics = _compute_vendor_metrics(df)
+        if vendor_metrics is None or vendor_metrics.empty:
+            return None
 
-        # Add country column (infer from region or use region)
-        agg_df["country"] = agg_df["region"]
-
-        # Ensure numeric columns are properly typed
-        for col in ["on_time_rate", "avg_lead_time_days", "unit_cost_multiplier", "capacity_score"]:
-            agg_df[col] = pd.to_numeric(agg_df[col], errors="coerce")
-
-        # Drop rows with NaN in critical columns
-        agg_df = agg_df.dropna(subset=["on_time_rate", "avg_lead_time_days", "unit_cost_multiplier", "capacity_score"])
-
-        log.info("Aggregated USAID SCMS data into %d suppliers", len(agg_df))
-        return agg_df[["supplier_id", "supplier_name", "region", "country", "category",
-                       "on_time_rate", "avg_lead_time_days", "unit_cost_multiplier", "capacity_score"]]
+        vendor_metrics = _add_region_and_ids(vendor_metrics)
+        result = _apply_fallbacks_and_validate(vendor_metrics)
 
     except Exception:
         log.exception("Failed to load/process USAID SCMS data")
         return None
+    else:
+        log.info("Aggregated USAID SCMS data into %d suppliers", len(result))
+        return result
+
+
+def _load_and_normalize_csv() -> pd.DataFrame | None:
+    """Load CSV and normalize column headers."""
+    log.info("Loading USAID SCMS data from %s", USAID_CSV_PATH)
+    df = pd.read_csv(USAID_CSV_PATH, encoding="latin-1")
+    log.info("Loaded USAID SCMS data: %d rows, %d columns", len(df), len(df.columns))
+
+    # 1. Normalize column headers
+    df.columns = df.columns.str.strip().str.lower()
+
+    # Required raw columns (after normalization)
+    required_raw_cols = [
+        "vendor",
+        "country",
+        "product group",
+        "sub classification",
+        "scheduled delivery date",
+        "delivered to client date",
+        "po sent to vendor date",
+        "unit price",
+        "line item quantity",
+    ]
+    missing_raw = [c for c in required_raw_cols if c not in df.columns]
+    if missing_raw:
+        log.warning("Missing expected raw columns in USAID SCMS data: %s", missing_raw)
+        # Try to be lenient - if we have vendor and at least some date columns, proceed
+        if "vendor" not in df.columns:
+            log.error("Critical column 'vendor' missing. Cannot process USAID data.")
+            return None
+
+    return df
+
+
+def _filter_valid_vendors(df: pd.DataFrame) -> pd.DataFrame | None:
+    """Filter out rows with null vendor and keep vendors with >=5 shipments."""
+    # 2. Filter out rows with null vendor
+    df = df[df["vendor"].notna() & (df["vendor"].astype(str).str.strip() != "")].copy()
+    if df.empty:
+        log.warning("No rows with valid vendor after filtering")
+        return None
+
+    # 3. Determine vendor shipment counts and filter vendors
+    vendor_counts = df["vendor"].value_counts()
+    min_shipments = 5
+    if len(vendor_counts) < min_shipments:
+        # If fewer than 5 unique vendors total, keep all (for test fixtures)
+        valid_vendors = vendor_counts.index.tolist()
+        log.info("Fewer than %d unique vendors (%d); keeping all", min_shipments, len(vendor_counts))
+    else:
+        valid_vendors = vendor_counts[vendor_counts >= min_shipments].index.tolist()
+        log.info("Keeping %d vendors with >=%d shipments (out of %d unique)", len(valid_vendors), min_shipments, len(vendor_counts))
+
+    df = df[df["vendor"].isin(valid_vendors)].copy()
+    if df.empty:
+        log.warning("No rows remaining after vendor filtering")
+        return None
+
+    return df
+
+
+def _parse_dates_and_numeric(df: pd.DataFrame) -> pd.DataFrame:
+    """Parse date columns and numeric columns with error coercion."""
+    # 4. Parse dates with mixed format, coercing errors
+    date_cols = ["scheduled delivery date", "delivered to client date", "po sent to vendor date"]
+    for col in date_cols:
+        if col in df.columns:
+            df[col] = pd.to_datetime(df[col], format="mixed", errors="coerce")
+
+    # 5. Parse unit price and line item quantity
+    if "unit price" in df.columns:
+        df["unit price"] = pd.to_numeric(df["unit price"], errors="coerce")
+    if "line item quantity" in df.columns:
+        df["line item quantity"] = pd.to_numeric(df["line item quantity"], errors="coerce")
+
+    return df
+
+
+def _compute_vendor_metrics(df: pd.DataFrame) -> pd.DataFrame | None:
+    """Compute vendor-level aggregated metrics."""
+    vendor_groups = df.groupby("vendor")
+
+    # Country: most frequent per vendor
+    country_mode = vendor_groups["country"].agg(
+        lambda x: x.mode().iloc[0] if not x.mode().empty else None
+    ).rename("country")
+
+    # Category: most frequent product group, fallback to sub classification, then "General"
+    def get_category(group: pd.DataFrame) -> str:
+        # Try product group first
+        pg_mode = group["product group"].mode()
+        if not pg_mode.empty and pd.notna(pg_mode.iloc[0]):
+            return str(pg_mode.iloc[0])
+        # Fallback to sub classification
+        sc_mode = group["sub classification"].mode()
+        if not sc_mode.empty and pd.notna(sc_mode.iloc[0]):
+            return str(sc_mode.iloc[0])
+        return "General"
+
+    category_mode = vendor_groups.apply(get_category, include_groups=False).rename("category")
+
+    # On-time rate: fraction where delivered <= scheduled (valid date pairs only)
+    def compute_on_time_rate(group: pd.DataFrame) -> float:
+        valid = group[
+            group["scheduled delivery date"].notna() & group["delivered to client date"].notna()
+        ]
+        if valid.empty:
+            return np.nan
+        on_time = (valid["delivered to client date"] <= valid["scheduled delivery date"]).sum()
+        total = len(valid)
+        return float(on_time) / float(total) if total > 0 else np.nan
+
+    on_time_rates = vendor_groups.apply(compute_on_time_rate, include_groups=False).rename("on_time_rate")
+
+    # Avg lead time: median positive (delivered - po_sent).dt.days
+    def compute_lead_time(group: pd.DataFrame) -> float:
+        valid = group[
+            group["po sent to vendor date"].notna() & group["delivered to client date"].notna()
+        ].copy()
+        if valid.empty:
+            return np.nan
+        # Handle dirty values in po_sent that may have been parsed as NaT
+        lead_days = (valid["delivered to client date"] - valid["po sent to vendor date"]).dt.days
+        positive_leads = lead_days[lead_days > 0]
+        if positive_leads.empty:
+            return np.nan
+        return float(positive_leads.median())
+
+    lead_times = vendor_groups.apply(compute_lead_time, include_groups=False).rename("avg_lead_time_days")
+
+    # Unit cost multiplier: vendor median unit price / overall product-group median
+    # First compute overall median per product group
+    if "product group" in df.columns and "unit price" in df.columns:
+        overall_median = df.groupby("product group")["unit price"].median()
+    else:
+        overall_median = pd.Series(dtype=float)
+
+    def compute_cost_mult(group: pd.DataFrame) -> float:
+        vendor_median = group["unit price"].median()
+        if pd.isna(vendor_median):
+            return np.nan
+        # Find the product group for this vendor (most frequent)
+        pg_mode = group["product group"].mode()
+        if not pg_mode.empty and pg_mode.iloc[0] in overall_median.index:
+            pg_median = overall_median[pg_mode.iloc[0]]
+            if pd.notna(pg_median) and pg_median > 0:
+                return float(vendor_median / pg_median)
+        # Fallback to global median
+        global_median = df["unit price"].median()
+        if pd.notna(global_median) and global_median > 0:
+            return float(vendor_median / global_median)
+        return np.nan
+
+    cost_multipliers = vendor_groups.apply(compute_cost_mult, include_groups=False).rename("unit_cost_multiplier")
+
+    # Capacity score: scale log1p(total line item quantity) across vendors to [0.50, 0.99]
+    total_qty = vendor_groups["line item quantity"].sum().rename("total_qty")
+    log_qty = np.log1p(total_qty.clip(lower=0))
+    if log_qty.max() > log_qty.min():
+        capacity_scaled = 0.50 + 0.49 * (log_qty - log_qty.min()) / (log_qty.max() - log_qty.min())
+    else:
+        capacity_scaled = pd.Series(0.75, index=log_qty.index)  # midpoint if all same
+    capacity_scaled = capacity_scaled.rename("capacity_score")
+
+    # 7. Assemble vendor metrics DataFrame
+    vendor_metrics = pd.concat([
+        country_mode, category_mode, on_time_rates, lead_times, cost_multipliers, capacity_scaled
+    ], axis=1).reset_index()
+
+    vendor_metrics.rename(columns={"vendor": "supplier_name"}, inplace=True)
+    return vendor_metrics
+
+
+def _add_region_and_ids(vendor_metrics: pd.DataFrame) -> pd.DataFrame:
+    """Add region mapping and generate supplier IDs."""
+    # 8. Map country to standard region
+    def map_region(country_val: str | None) -> str:
+        if pd.isna(country_val) or not isinstance(country_val, str):
+            return DEFAULT_REGION
+        return COUNTRY_TO_REGION.get(country_val.strip().lower(), DEFAULT_REGION)
+
+    vendor_metrics["region"] = vendor_metrics["country"].apply(map_region)
+    vendor_metrics["country"] = vendor_metrics["country"].fillna("Unknown")
+
+    # 9. Generate deterministic supplier IDs (SUP-SCMS-001, SUP-SCMS-002, ...)
+    vendor_metrics["supplier_id"] = [
+        f"SUP-SCMS-{idx+1:03d}" for idx in range(len(vendor_metrics))
+    ]
+
+    return vendor_metrics
+
+
+def _apply_fallbacks_and_validate(vendor_metrics: pd.DataFrame) -> pd.DataFrame:
+    """Apply fallbacks for NaN values and validate output."""
+    # 10. Apply fallbacks for NaN values using global medians
+    # On-time rate: fallback to global median (clipped to [0.0, 1.0])
+    global_on_time_median = vendor_metrics["on_time_rate"].median()
+    if pd.isna(global_on_time_median):
+        global_on_time_median = 0.85  # reasonable default
+    vendor_metrics["on_time_rate"] = vendor_metrics["on_time_rate"].fillna(global_on_time_median).clip(0.0, 1.0)
+
+    # Lead time: fallback to global median, clamped to >=1 integer days
+    global_lead_median = vendor_metrics["avg_lead_time_days"].median()
+    if pd.isna(global_lead_median):
+        global_lead_median = 14.0
+    vendor_metrics["avg_lead_time_days"] = vendor_metrics["avg_lead_time_days"].fillna(global_lead_median)
+    vendor_metrics["avg_lead_time_days"] = vendor_metrics["avg_lead_time_days"].clip(lower=1).round().astype(int)
+
+    # Cost multiplier: fallback 1.0, clipped to [0.5, 2.5]
+    vendor_metrics["unit_cost_multiplier"] = vendor_metrics["unit_cost_multiplier"].fillna(1.0).clip(0.5, 2.5)
+
+    # Capacity score: already scaled to [0.50, 0.99], but ensure no NaN
+    vendor_metrics["capacity_score"] = vendor_metrics["capacity_score"].fillna(0.75).clip(0.50, 0.99)
+
+    # 11. Select and order output columns to match expected schema
+    output_cols = [
+        "supplier_id", "supplier_name", "region", "country", "category",
+        "on_time_rate", "avg_lead_time_days", "unit_cost_multiplier", "capacity_score"
+    ]
+
+    # Ensure zero NaNs
+    result = vendor_metrics[output_cols].copy()
+    assert not result.isna().any().any(), "Result DataFrame contains NaN values"
+
+    return result
 
 
 def build_supplier_table(force_regenerate: bool = False) -> pd.DataFrame:

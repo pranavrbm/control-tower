@@ -124,6 +124,7 @@ class PlanStatus(StrEnum):
     APPROVED = "approved"
     REJECTED = "rejected"
     EXECUTING = "executing"
+    EXECUTED = "executed"
     COMPLETED = "completed"
     FAILED = "failed"
 

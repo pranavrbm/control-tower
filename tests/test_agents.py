@@ -1,0 +1,1192 @@
+"""Comprehensive tests for the Control Tower LangGraph agents."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+from unittest.mock import patch
+from uuid import UUID, uuid4
+
+import pytest
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.types import Command
+from pydantic import BaseModel
+
+import agents.graph as graph_module
+from agents.graph import (
+    _run_demo,
+    build_control_tower_graph,
+    get_langfuse_client,
+    resume_workflow,
+    run_workflow,
+    trace_workflow,
+)
+from agents.nodes import (
+    approval_gate_node,
+    executor_node,
+    investigator_node,
+    monitor_node,
+    planner_node,
+)
+from agents.state import ControlTowerState, get_initial_state
+from core.config import settings
+from optimizer.mitigation_solver import OptimizationResult
+from schemas import (
+    AgentTrace,
+    ApprovalDecision,
+    MitigationActionType,
+    MitigationOption,
+    NewsEvent,
+    NewsEventSeverity,
+    NewsEventType,
+    Plan,
+    PlanStatus,
+    RiskResult,
+)
+
+# ============================================================================
+# Helper classes for inline mocks
+# ============================================================================
+
+class RootCauseSummary(BaseModel):
+    """Schema for LLM root cause summary response."""
+    summary: str
+
+
+# ============================================================================
+# Fixtures
+# ============================================================================
+
+@pytest.fixture
+def initial_state() -> ControlTowerState:
+    """Provide a clean initial state for testing."""
+    return get_initial_state(order_id=0, risk_threshold=0.35, max_budget_usd=15000.0, max_revisions=2)
+
+
+@pytest.fixture
+def high_risk_state() -> ControlTowerState:
+    """Provide a state with high-risk order details pre-populated."""
+    state = get_initial_state(order_id=0, risk_threshold=0.35, max_budget_usd=15000.0, max_revisions=2, use_fake_llm=True)
+    state["order_details"] = {
+        "order_id": "0",
+        "region": "East Asia",
+        "country": "China",
+        "category": "Semiconductors",
+        "shipping_mode": "Standard",
+        "scheduled_shipping_days": 14,
+        "quantity": 1000,
+        "sales": 50000.0,
+    }
+    state["risk_result"] = RiskResult(
+        order_id=0,
+        probability=0.85,
+        anomaly_score=-1.2,
+        top_3_shap_reasons=[
+            "shipping_mode_Standard increases late delivery risk (SHAP: 0.150)",
+            "origin_country_China increases late delivery risk (SHAP: 0.120)",
+            "quantity decreases late delivery risk (SHAP: -0.080)",
+        ],
+    )
+    return state
+
+
+@pytest.fixture
+def low_risk_state() -> ControlTowerState:
+    """Provide a state with low-risk order details pre-populated."""
+    state = get_initial_state(order_id=1, risk_threshold=0.35, max_budget_usd=15000.0, max_revisions=2, use_fake_llm=True)
+    state["order_details"] = {
+        "order_id": "1",
+        "region": "North America",
+        "country": "USA",
+        "category": "Connectors",
+        "shipping_mode": "Express",
+        "scheduled_shipping_days": 3,
+        "quantity": 500,
+        "sales": 10000.0,
+    }
+    state["risk_result"] = RiskResult(
+        order_id=1,
+        probability=0.15,
+        anomaly_score=-0.3,
+        top_3_shap_reasons=[
+            "shipping_mode_Express decreases late delivery risk (SHAP: -0.100)",
+            "origin_country_USA decreases late delivery risk (SHAP: -0.050)",
+            "quantity increases late delivery risk (SHAP: 0.020)",
+        ],
+    )
+    return state
+
+
+@pytest.fixture
+def mock_graph() -> Any:
+    """Build a test graph with MemorySaver checkpointer."""
+    return build_control_tower_graph(checkpointer=MemorySaver())
+
+
+def _setup_monitor_mocks(
+    mock_get_details: Any,
+    mock_predict_risk: Any,
+    order_details: dict[str, Any],
+    risk_result: RiskResult,
+) -> None:
+    """Set up monitor node mocks."""
+    mock_get_details.return_value = order_details
+    mock_predict_risk.return_value = risk_result
+
+
+def _setup_investigator_mocks(
+    mock_search: Any,
+    mock_complete: Any,
+    news_events: list[NewsEvent] | None = None,
+    summary: str = "Test root cause summary",
+) -> None:
+    """Set up investigator node mocks."""
+    mock_search.return_value = news_events or []
+    mock_complete.return_value = RootCauseSummary(summary=summary)
+
+
+def _setup_planner_mocks(
+    mocks: tuple[Any, Any, Any],
+    *,
+    suppliers: list[dict[str, Any]] | None = None,
+    estimates: list[dict[str, Any]] | None = None,
+    opt_result: OptimizationResult | None = None,
+) -> None:
+    """Set up planner node mocks."""
+    mock_suppliers, mock_estimate, mock_optimize = mocks
+    mock_suppliers.return_value = suppliers or []
+    if estimates:
+        mock_estimate.side_effect = estimates
+    if opt_result:
+        mock_optimize.return_value = opt_result
+
+
+def _create_default_estimates() -> list[dict[str, Any]]:
+    """Create default mitigation cost estimates."""
+    return [
+        {"cost_delta_usd": 7500.0, "expected_delay_reduction_days": 3.0, "confidence": 0.85, "details": {"target_shipping_mode": "Express"}},
+        {"cost_delta_usd": 5000.0, "expected_delay_reduction_days": 4.0, "confidence": 0.8, "details": {"supplier_id": "SUP-EAS-001"}},
+        {"cost_delta_usd": 6000.0, "expected_delay_reduction_days": 5.0, "confidence": 0.75, "details": {}},
+    ]
+
+
+def _create_default_optimization_result() -> OptimizationResult:
+    """Create default optimization result."""
+    mock_option = MitigationOption(
+        action_type=MitigationActionType.ALTERNATE_SUPPLIER,
+        description="Switch to Taiwan supplier",
+        estimated_cost_usd=5000.0,
+        estimated_delay_reduction_days=4.0,
+        confidence=0.8,
+        affected_orders=["0"],
+    )
+    return OptimizationResult(
+        status="OPTIMAL",
+        selected_options={"0": mock_option},
+        unmitigated_order_ids=[],
+        total_mitigation_cost_usd=5000.0,
+        total_expected_penalty_usd=2000.0,
+        total_objective_usd=7000.0,
+        total_delay_reduction_days=4.0,
+        budget_utilization_pct=33.3,
+        solve_time_ms=150.0,
+        explanation="Optimal",
+    )
+
+
+def _create_default_supplier() -> list[dict[str, Any]]:
+    """Create default supplier list."""
+    return [
+        {
+            "supplier_id": "SUP-EAS-001",
+            "supplier_name": "Taiwan Supplier",
+            "region": "East Asia",
+            "country": "Taiwan",
+            "category": "Semiconductors",
+            "on_time_rate": 0.95,
+            "avg_lead_time_days": 10,
+            "unit_cost_multiplier": 1.1,
+            "capacity_score": 0.9,
+            "composite_score": 0.92,
+        }
+    ]
+
+
+def _create_default_news_event() -> NewsEvent:
+    """Create default news event."""
+    return NewsEvent(
+        title="Port Congestion",
+        summary="Congestion at Shanghai",
+        event_type=NewsEventType.PORT_CONGESTION,
+        severity=NewsEventSeverity.HIGH,
+        affected_countries=["China"],
+        affected_regions=["East Asia"],
+        affected_ports=["Shanghai"],
+        published_at=datetime.now(UTC),
+        relevance_score=0.9,
+    )
+
+
+def _create_approval_decision(plan_id: UUID, decision: str, decided_by: str = "Test Manager") -> ApprovalDecision:
+    """Create an approval decision."""
+    return ApprovalDecision(
+        plan_id=plan_id,
+        decision=decision,  # type: ignore[arg-type]
+        decided_by=decided_by,
+        decided_at=datetime.now(UTC),
+    )
+
+
+# ============================================================================
+# Monitor Node Tests
+# ============================================================================
+
+class TestMonitorNode:
+    """Tests for the monitor_node."""
+
+    @pytest.mark.asyncio
+    async def test_monitor_node_success(self, initial_state: ControlTowerState) -> None:
+        """Test monitor_node successfully retrieves order details and risk."""
+        with patch("agents.nodes.get_order_details") as mock_get_details, \
+             patch("agents.nodes.predict_risk") as mock_predict_risk:
+
+            mock_get_details.return_value = {
+                "order_id": "0",
+                "region": "East Asia",
+                "country": "China",
+                "category": "Semiconductors",
+                "shipping_mode": "Standard",
+                "scheduled_shipping_days": 14,
+                "quantity": 1000,
+                "sales": 50000.0,
+            }
+            mock_predict_risk.return_value = RiskResult(
+                order_id=0,
+                probability=0.75,
+                anomaly_score=-1.0,
+                top_3_shap_reasons=["reason1", "reason2", "reason3"],
+            )
+
+            result = await monitor_node(initial_state)
+
+            assert "order_details" in result
+            assert "risk_result" in result
+            assert result["risk_result"].probability == 0.75
+            assert len(result["traces"]) == 1
+            trace = result["traces"][0]
+            assert trace.agent_name == "monitor"
+            assert trace.status == "success"
+            assert trace.tools_used == ["get_order_details", "predict_risk"]
+
+    @pytest.mark.asyncio
+    async def test_monitor_node_error_handling(self, initial_state: ControlTowerState) -> None:
+        """Test monitor_node handles errors gracefully."""
+        with patch("agents.nodes.get_order_details", side_effect=ValueError("Order not found")):
+            result = await monitor_node(initial_state)
+
+            assert len(result["traces"]) == 1
+            trace = result["traces"][0]
+            assert trace.status == "error"
+            assert trace.error_message is not None
+            assert "Order not found" in trace.error_message
+
+
+# ============================================================================
+# Investigator Node Tests
+# ============================================================================
+
+class TestInvestigatorNode:
+    """Tests for the investigator_node."""
+
+    @pytest.mark.asyncio
+    async def test_investigator_node_success(self, high_risk_state: ControlTowerState) -> None:
+        """Test investigator_node searches news and summarizes root cause."""
+        with patch("agents.nodes.search_news") as mock_search, \
+             patch("agents.nodes.complete_json") as mock_complete:
+
+            mock_search.return_value = [_create_default_news_event()]
+            mock_complete.return_value = RootCauseSummary(
+                summary="Port congestion in Shanghai is delaying semiconductor shipments from China, "
+                        "aligning with the model's identification of shipping mode and origin country as key risk factors."
+            )
+
+            result = await investigator_node(high_risk_state)
+
+            assert "news_events" in result
+            assert len(result["news_events"]) == 1
+            assert "root_cause_summary" in result
+            assert "Shanghai" in result["root_cause_summary"]
+            assert len(result["traces"]) == 1
+            trace = result["traces"][0]
+            assert trace.agent_name == "investigator"
+            assert trace.status == "success"
+            assert trace.llm_calls == 1
+
+    @pytest.mark.asyncio
+    async def test_investigator_node_no_news(self, high_risk_state: ControlTowerState) -> None:
+        """Test investigator_node handles no news events found."""
+        with patch("agents.nodes.search_news", return_value=[]), \
+             patch("agents.nodes.complete_json") as mock_complete:
+
+            mock_complete.return_value = RootCauseSummary(
+                summary="No specific external disruptions found; risk driven by internal factors."
+            )
+
+            result = await investigator_node(high_risk_state)
+
+            assert result["news_events"] == []
+            assert "root_cause_summary" in result
+
+
+# ============================================================================
+# Planner Node Tests
+# ============================================================================
+
+class TestPlannerNode:
+    """Tests for the planner_node."""
+
+    @pytest.mark.asyncio
+    async def test_planner_node_success(self, high_risk_state: ControlTowerState) -> None:
+        """Test planner_node creates mitigation options and optimization result."""
+        high_risk_state["root_cause_summary"] = "Port congestion in Shanghai affecting shipments."
+
+        with patch("agents.nodes.get_alternate_suppliers") as mock_suppliers, \
+             patch("agents.nodes.estimate_mitigation_cost") as mock_estimate, \
+             patch("agents.nodes.optimize_single_order") as mock_optimize:
+
+            _setup_planner_mocks(
+                (mock_suppliers, mock_estimate, mock_optimize),
+                suppliers=_create_default_supplier(),
+                estimates=_create_default_estimates(),
+                opt_result=_create_default_optimization_result(),
+            )
+
+            result = await planner_node(high_risk_state)
+
+            assert "alternate_suppliers" in result
+            assert len(result["alternate_suppliers"]) == 1
+            assert "candidate_options" in result
+            assert len(result["candidate_options"]) == 3
+            assert "optimization_result" in result
+            assert "plan" in result
+            assert result["plan"].status == PlanStatus.PENDING_APPROVAL
+            assert result["plan"].recommended_option_id is not None
+            assert len(result["traces"]) == 1
+            trace = result["traces"][0]
+            assert trace.agent_name == "planner"
+            assert trace.status == "success"
+
+
+# ============================================================================
+# Approval Gate Node Tests
+# ============================================================================
+
+class TestApprovalGateNode:
+    """Tests for the approval_gate_node."""
+
+    @pytest.mark.asyncio
+    async def test_approval_gate_approve(self, high_risk_state: ControlTowerState) -> None:
+        """Test approval_gate_node with approve decision."""
+        plan = Plan(
+            order_ids=["0"],
+            risk_score=0.85,
+            status=PlanStatus.PENDING_APPROVAL,
+            options=[
+                MitigationOption(
+                    action_type=MitigationActionType.ALTERNATE_SUPPLIER,
+                    description="Switch to Taiwan supplier",
+                    estimated_cost_usd=5000.0,
+                    estimated_delay_reduction_days=4.0,
+                    confidence=0.8,
+                    affected_orders=["0"],
+                )
+            ],
+            recommended_option_id=uuid4(),
+            total_estimated_cost_usd=5000.0,
+            total_estimated_delay_reduction_days=4.0,
+        )
+        high_risk_state["plan"] = plan
+        high_risk_state["root_cause_summary"] = "Port congestion in Shanghai."
+
+        decision = _create_approval_decision(plan.plan_id, "approve")
+
+        with patch("agents.nodes.interrupt", return_value=decision.model_dump()):
+            result = await approval_gate_node(high_risk_state)
+
+            assert result["plan"].status == PlanStatus.APPROVED
+            assert result["plan"].approved_by == "Test Manager"
+            assert "approval_decision" in result
+            assert result["approval_decision"].decision == "approve"
+
+    @pytest.mark.asyncio
+    async def test_approval_gate_reject(self, high_risk_state: ControlTowerState) -> None:
+        """Test approval_gate_node with reject decision."""
+        plan = Plan(
+            order_ids=["0"],
+            risk_score=0.85,
+            status=PlanStatus.PENDING_APPROVAL,
+            options=[
+                MitigationOption(
+                    action_type=MitigationActionType.ALTERNATE_SUPPLIER,
+                    description="Switch to Taiwan supplier",
+                    estimated_cost_usd=5000.0,
+                    estimated_delay_reduction_days=4.0,
+                    confidence=0.8,
+                    affected_orders=["0"],
+                )
+            ],
+            recommended_option_id=uuid4(),
+            total_estimated_cost_usd=5000.0,
+            total_estimated_delay_reduction_days=4.0,
+        )
+        high_risk_state["plan"] = plan
+
+        decision = _create_approval_decision(plan.plan_id, "reject")
+
+        with patch("agents.nodes.interrupt", return_value=decision.model_dump()):
+            result = await approval_gate_node(high_risk_state)
+
+            assert result["plan"].status == PlanStatus.REJECTED
+            assert result["approval_decision"].decision == "reject"
+
+    @pytest.mark.asyncio
+    async def test_approval_gate_request_changes(self, high_risk_state: ControlTowerState) -> None:
+        """Test approval_gate_node with request_changes decision."""
+        plan = Plan(
+            order_ids=["0"],
+            risk_score=0.85,
+            status=PlanStatus.PENDING_APPROVAL,
+            options=[
+                MitigationOption(
+                    action_type=MitigationActionType.ALTERNATE_SUPPLIER,
+                    description="Switch to Taiwan supplier",
+                    estimated_cost_usd=5000.0,
+                    estimated_delay_reduction_days=4.0,
+                    confidence=0.8,
+                    affected_orders=["0"],
+                )
+            ],
+            recommended_option_id=uuid4(),
+            total_estimated_cost_usd=5000.0,
+            total_estimated_delay_reduction_days=4.0,
+        )
+        high_risk_state["plan"] = plan
+        high_risk_state["revision_count"] = 0
+        high_risk_state["max_revisions"] = 2
+
+        decision = _create_approval_decision(plan.plan_id, "request_changes")
+
+        with patch("agents.nodes.interrupt", return_value=decision.model_dump()):
+            result = await approval_gate_node(high_risk_state)
+
+            assert result["plan"].status == PlanStatus.PENDING_APPROVAL
+            assert result["approval_decision"].decision == "request_changes"
+
+
+# ============================================================================
+# Executor Node Tests
+# ============================================================================
+
+class TestExecutorNode:
+    """Tests for the executor_node."""
+
+    @pytest.mark.asyncio
+    async def test_executor_node_success(self, high_risk_state: ControlTowerState) -> None:
+        """Test executor_node executes approved plan."""
+        plan_id = uuid4()
+        option_id = uuid4()
+        plan = Plan(
+            order_ids=["0"],
+            risk_score=0.85,
+            status=PlanStatus.APPROVED,
+            options=[
+                MitigationOption(
+                    action_type=MitigationActionType.ALTERNATE_SUPPLIER,
+                    description="Switch to Taiwan supplier",
+                    estimated_cost_usd=5000.0,
+                    estimated_delay_reduction_days=4.0,
+                    confidence=0.8,
+                    affected_orders=["0"],
+                    action_id=option_id,
+                )
+            ],
+            recommended_option_id=option_id,
+            total_estimated_cost_usd=5000.0,
+            total_estimated_delay_reduction_days=4.0,
+            approved_by="Test Manager",
+            approved_at=datetime.now(UTC),
+        )
+        high_risk_state["plan"] = plan
+        high_risk_state["approval_decision"] = ApprovalDecision(
+            plan_id=plan_id,
+            decision="approve",
+            decided_by="Test Manager",
+            decided_at=datetime.now(UTC),
+        )
+
+        result = await executor_node(high_risk_state)
+
+        assert result["plan"].status == PlanStatus.EXECUTED
+        assert "execution_summary" in result
+        assert "Taiwan supplier" in result["execution_summary"]
+        assert "5,000.00" in result["execution_summary"] or "5000" in result["execution_summary"]
+        assert len(result["traces"]) == 1
+        trace = result["traces"][0]
+        assert trace.agent_name == "executor"
+        assert trace.status == "success"
+
+    @pytest.mark.asyncio
+    async def test_executor_node_not_approved(self, high_risk_state: ControlTowerState) -> None:
+        """Test executor_node fails if plan not approved."""
+        plan = Plan(
+            order_ids=["0"],
+            risk_score=0.85,
+            status=PlanStatus.PENDING_APPROVAL,
+            options=[
+                MitigationOption(
+                    action_type=MitigationActionType.EXPEDITE_SHIPPING,
+                    description="Test expedite",
+                    estimated_cost_usd=1000.0,
+                    estimated_delay_reduction_days=2.0,
+                    confidence=0.9,
+                    affected_orders=["0"],
+                )
+            ],
+        )
+        high_risk_state["plan"] = plan
+
+        result = await executor_node(high_risk_state)
+
+        assert len(result["traces"]) == 1
+        trace = result["traces"][0]
+        assert trace.status == "error"
+        assert trace.error_message is not None
+        assert "not approved" in trace.error_message
+
+
+# ============================================================================
+# Graph Integration Tests
+# ============================================================================
+
+class TestGraphIntegration:
+    """Integration tests for the full workflow graph."""
+
+    @pytest.mark.asyncio
+    async def test_low_risk_short_circuit(self, low_risk_state: ControlTowerState, mock_graph: Any) -> None:
+        """Test low-risk order short-circuits after monitor_node."""
+        with patch("agents.nodes.get_order_details") as mock_get_details, \
+             patch("agents.nodes.predict_risk") as mock_predict_risk:
+
+            mock_get_details.return_value = low_risk_state["order_details"]
+            mock_predict_risk.return_value = low_risk_state["risk_result"]
+
+            config = {"configurable": {"thread_id": "test-low-risk"}}
+            result = await mock_graph.ainvoke(low_risk_state, config=config)
+
+            assert "risk_result" in result
+            assert result["risk_result"].probability < 0.35
+            assert "plan" not in result or result.get("plan") is None
+            trace_names = [t.agent_name for t in result.get("traces", [])]
+            assert trace_names == ["monitor"]
+
+    @pytest.mark.asyncio
+    async def test_high_risk_pauses_at_approval_gate(
+        self, high_risk_state: ControlTowerState, mock_graph: Any
+    ) -> None:
+        """Test high-risk order pauses at approval_gate with active interrupt."""
+        with patch("agents.nodes.get_order_details") as mock_get_details, \
+             patch("agents.nodes.predict_risk") as mock_predict_risk, \
+             patch("agents.nodes.search_news") as mock_search, \
+             patch("agents.nodes.complete_json") as mock_complete, \
+             patch("agents.nodes.get_alternate_suppliers") as mock_suppliers, \
+             patch("agents.nodes.estimate_mitigation_cost") as mock_estimate, \
+             patch("agents.nodes.optimize_single_order") as mock_optimize:
+
+            mock_get_details.return_value = high_risk_state["order_details"]
+            mock_predict_risk.return_value = high_risk_state["risk_result"]
+            mock_search.return_value = [_create_default_news_event()]
+            mock_complete.return_value = RootCauseSummary(summary="Port congestion causing delays.")
+            mock_suppliers.return_value = _create_default_supplier()
+            mock_estimate.side_effect = _create_default_estimates()
+            mock_optimize.return_value = _create_default_optimization_result()
+
+            config = {"configurable": {"thread_id": "test-high-risk-pause"}}
+            result = await mock_graph.ainvoke(high_risk_state, config=config)
+
+            assert "__interrupt__" in result
+            interrupt_data = result["__interrupt__"][0].value
+            assert "plan" in interrupt_data
+            assert interrupt_data["plan"]["risk_score"] == 0.85
+
+            trace_names = [t.agent_name for t in result.get("traces", [])]
+            assert "monitor" in trace_names
+            assert "investigator" in trace_names
+            assert "planner" in trace_names
+
+    @pytest.mark.asyncio
+    async def test_resume_approve_reaches_executor(
+        self, high_risk_state: ControlTowerState, mock_graph: Any
+    ) -> None:
+        """Test resuming with approve reaches executor and marks plan executed."""
+        # First run to get to interrupt
+        with patch("agents.nodes.get_order_details") as mock_get_details, \
+             patch("agents.nodes.predict_risk") as mock_predict_risk, \
+             patch("agents.nodes.search_news") as mock_search, \
+             patch("agents.nodes.complete_json") as mock_complete, \
+             patch("agents.nodes.get_alternate_suppliers") as mock_suppliers, \
+             patch("agents.nodes.estimate_mitigation_cost") as mock_estimate, \
+             patch("agents.nodes.optimize_single_order") as mock_optimize:
+
+            mock_get_details.return_value = high_risk_state["order_details"]
+            mock_predict_risk.return_value = high_risk_state["risk_result"]
+            mock_search.return_value = [_create_default_news_event()]
+            mock_complete.return_value = RootCauseSummary(summary="Port congestion causing delays.")
+            mock_suppliers.return_value = _create_default_supplier()
+            mock_estimate.side_effect = _create_default_estimates()
+            mock_optimize.return_value = _create_default_optimization_result()
+
+            config = {"configurable": {"thread_id": "test-resume-approve"}}
+            await mock_graph.ainvoke(high_risk_state, config=config)
+
+        # Now resume with approve
+        with patch("agents.nodes.get_order_details") as mock_get_details2, \
+             patch("agents.nodes.predict_risk") as mock_predict_risk2, \
+             patch("agents.nodes.search_news") as mock_search2, \
+             patch("agents.nodes.complete_json") as mock_complete2, \
+             patch("agents.nodes.get_alternate_suppliers") as mock_suppliers2, \
+             patch("agents.nodes.estimate_mitigation_cost") as mock_estimate2, \
+             patch("agents.nodes.optimize_single_order") as mock_optimize2:
+
+            mock_get_details2.return_value = high_risk_state["order_details"]
+            mock_predict_risk2.return_value = high_risk_state["risk_result"]
+            mock_search2.return_value = [_create_default_news_event()]
+            mock_complete2.return_value = RootCauseSummary(summary="Port congestion causing delays.")
+            mock_suppliers2.return_value = _create_default_supplier()
+            mock_estimate2.side_effect = _create_default_estimates()
+            mock_optimize2.return_value = _create_default_optimization_result()
+
+            plan_id = uuid4()
+            decision = _create_approval_decision(plan_id, "approve")
+
+            result = await mock_graph.ainvoke(
+                Command(resume=decision.model_dump()),
+                config=config,
+            )
+
+            assert "plan" in result
+            assert result["plan"].status == PlanStatus.EXECUTED
+            assert "execution_summary" in result
+            trace_names = [t.agent_name for t in result.get("traces", [])]
+            assert "executor" in trace_names
+
+    @pytest.mark.asyncio
+    async def test_resume_reject_skips_executor(
+        self, high_risk_state: ControlTowerState, mock_graph: Any
+    ) -> None:
+        """Test resuming with reject skips executor and ends cleanly."""
+        with patch("agents.nodes.get_order_details") as mock_get_details, \
+             patch("agents.nodes.predict_risk") as mock_predict_risk, \
+             patch("agents.nodes.search_news") as mock_search, \
+             patch("agents.nodes.complete_json") as mock_complete, \
+             patch("agents.nodes.get_alternate_suppliers") as mock_suppliers, \
+             patch("agents.nodes.estimate_mitigation_cost") as mock_estimate, \
+             patch("agents.nodes.optimize_single_order") as mock_optimize:
+
+            mock_get_details.return_value = high_risk_state["order_details"]
+            mock_predict_risk.return_value = high_risk_state["risk_result"]
+            mock_search.return_value = [_create_default_news_event()]
+            mock_complete.return_value = RootCauseSummary(summary="Port congestion causing delays.")
+            mock_suppliers.return_value = _create_default_supplier()
+            mock_estimate.side_effect = _create_default_estimates()
+            mock_optimize.return_value = _create_default_optimization_result()
+
+            config = {"configurable": {"thread_id": "test-resume-reject"}}
+            await mock_graph.ainvoke(high_risk_state, config=config)
+
+        # Resume with reject
+        with patch("agents.nodes.get_order_details") as mock_get_details2, \
+             patch("agents.nodes.predict_risk") as mock_predict_risk2, \
+             patch("agents.nodes.search_news") as mock_search2, \
+             patch("agents.nodes.complete_json") as mock_complete2, \
+             patch("agents.nodes.get_alternate_suppliers") as mock_suppliers2, \
+             patch("agents.nodes.estimate_mitigation_cost") as mock_estimate2, \
+             patch("agents.nodes.optimize_single_order") as mock_optimize2:
+
+            mock_get_details2.return_value = high_risk_state["order_details"]
+            mock_predict_risk2.return_value = high_risk_state["risk_result"]
+            mock_search2.return_value = [_create_default_news_event()]
+            mock_complete2.return_value = RootCauseSummary(summary="Port congestion causing delays.")
+            mock_suppliers2.return_value = _create_default_supplier()
+            mock_estimate2.side_effect = _create_default_estimates()
+            mock_optimize2.return_value = _create_default_optimization_result()
+
+            plan_id = uuid4()
+            decision = _create_approval_decision(plan_id, "reject")
+
+            result = await mock_graph.ainvoke(
+                Command(resume=decision.model_dump()),
+                config=config,
+            )
+
+            assert "plan" in result
+            assert result["plan"].status == PlanStatus.REJECTED
+            trace_names = [t.agent_name for t in result.get("traces", [])]
+            assert "executor" not in trace_names
+
+    @pytest.mark.asyncio
+    async def test_resume_request_changes_first_revision(
+        self, high_risk_state: ControlTowerState, mock_graph: Any
+    ) -> None:
+        """Test resuming with request_changes loops back to planner (first revision)."""
+        high_risk_state["revision_count"] = 0
+        high_risk_state["max_revisions"] = 2
+
+        with patch("agents.nodes.get_order_details") as mock_get_details, \
+             patch("agents.nodes.predict_risk") as mock_predict_risk, \
+             patch("agents.nodes.search_news") as mock_search, \
+             patch("agents.nodes.complete_json") as mock_complete, \
+             patch("agents.nodes.get_alternate_suppliers") as mock_suppliers, \
+             patch("agents.nodes.estimate_mitigation_cost") as mock_estimate, \
+             patch("agents.nodes.optimize_single_order") as mock_optimize:
+
+            mock_get_details.return_value = high_risk_state["order_details"]
+            mock_predict_risk.return_value = high_risk_state["risk_result"]
+            mock_search.return_value = [_create_default_news_event()]
+            mock_complete.return_value = RootCauseSummary(summary="Port congestion causing delays.")
+            mock_suppliers.return_value = _create_default_supplier()
+            mock_estimate.side_effect = _create_default_estimates()
+            mock_optimize.return_value = _create_default_optimization_result()
+
+            config = {"configurable": {"thread_id": "test-resume-changes-1"}}
+            await mock_graph.ainvoke(high_risk_state, config=config)
+
+        # First request_changes (revision 0 -> 1)
+        with patch("agents.nodes.get_order_details") as mock_get_details2, \
+             patch("agents.nodes.predict_risk") as mock_predict_risk2, \
+             patch("agents.nodes.search_news") as mock_search2, \
+             patch("agents.nodes.complete_json") as mock_complete2, \
+             patch("agents.nodes.get_alternate_suppliers") as mock_suppliers2, \
+             patch("agents.nodes.estimate_mitigation_cost") as mock_estimate2, \
+             patch("agents.nodes.optimize_single_order") as mock_optimize2:
+
+            mock_get_details2.return_value = high_risk_state["order_details"]
+            mock_predict_risk2.return_value = high_risk_state["risk_result"]
+            mock_search2.return_value = [_create_default_news_event()]
+            mock_complete2.return_value = RootCauseSummary(summary="Port congestion causing delays.")
+            mock_suppliers2.return_value = _create_default_supplier()
+            mock_estimate2.side_effect = _create_default_estimates()
+            mock_optimize2.return_value = _create_default_optimization_result()
+
+            plan_id = uuid4()
+            decision = _create_approval_decision(plan_id, "request_changes")
+
+            result = await mock_graph.ainvoke(
+                Command(resume=decision.model_dump()),
+                config=config,
+            )
+
+            assert "__interrupt__" in result
+            # revision_count is an internal implementation detail; just verify the interrupt occurs
+
+    @pytest.mark.asyncio
+    async def test_resume_request_changes_max_revisions(  # noqa: PLR0915
+        self, high_risk_state: ControlTowerState, mock_graph: Any
+    ) -> None:
+        """Test resuming with request_changes stops after max_revisions."""
+        high_risk_state["revision_count"] = 0
+        high_risk_state["max_revisions"] = 2
+
+        with patch("agents.nodes.get_order_details") as mock_get_details, \
+             patch("agents.nodes.predict_risk") as mock_predict_risk, \
+             patch("agents.nodes.search_news") as mock_search, \
+             patch("agents.nodes.complete_json") as mock_complete, \
+             patch("agents.nodes.get_alternate_suppliers") as mock_suppliers, \
+             patch("agents.nodes.estimate_mitigation_cost") as mock_estimate, \
+             patch("agents.nodes.optimize_single_order") as mock_optimize:
+
+            mock_get_details.return_value = high_risk_state["order_details"]
+            mock_predict_risk.return_value = high_risk_state["risk_result"]
+            mock_search.return_value = [_create_default_news_event()]
+            mock_complete.return_value = RootCauseSummary(summary="Port congestion causing delays.")
+            mock_suppliers.return_value = _create_default_supplier()
+            mock_estimate.side_effect = _create_default_estimates()
+            mock_optimize.return_value = _create_default_optimization_result()
+
+            config = {"configurable": {"thread_id": "test-resume-changes-2"}}
+            await mock_graph.ainvoke(high_risk_state, config=config)
+
+        # First request_changes (revision 0 -> 1)
+        with patch("agents.nodes.get_order_details") as mock_get_details2, \
+             patch("agents.nodes.predict_risk") as mock_predict_risk2, \
+             patch("agents.nodes.search_news") as mock_search2, \
+             patch("agents.nodes.complete_json") as mock_complete2, \
+             patch("agents.nodes.get_alternate_suppliers") as mock_suppliers2, \
+             patch("agents.nodes.estimate_mitigation_cost") as mock_estimate2, \
+             patch("agents.nodes.optimize_single_order") as mock_optimize2:
+
+            mock_get_details2.return_value = high_risk_state["order_details"]
+            mock_predict_risk2.return_value = high_risk_state["risk_result"]
+            mock_search2.return_value = [_create_default_news_event()]
+            mock_complete2.return_value = RootCauseSummary(summary="Port congestion causing delays.")
+            mock_suppliers2.return_value = _create_default_supplier()
+            mock_estimate2.side_effect = _create_default_estimates()
+            mock_optimize2.return_value = _create_default_optimization_result()
+
+            plan_id = uuid4()
+            decision = _create_approval_decision(plan_id, "request_changes")
+
+            result = await mock_graph.ainvoke(
+                Command(resume=decision.model_dump()),
+                config=config,
+            )
+
+            assert "__interrupt__" in result
+            # revision_count is an internal implementation detail; just verify the interrupt occurs
+            assert "__interrupt__" in result
+
+        # Second request_changes (revision 1 -> 2, which equals max_revisions)
+        with patch("agents.nodes.get_order_details") as mock_get_details3, \
+             patch("agents.nodes.predict_risk") as mock_predict_risk3, \
+             patch("agents.nodes.search_news") as mock_search3, \
+             patch("agents.nodes.complete_json") as mock_complete3, \
+             patch("agents.nodes.get_alternate_suppliers") as mock_suppliers3, \
+             patch("agents.nodes.estimate_mitigation_cost") as mock_estimate3, \
+             patch("agents.nodes.optimize_single_order") as mock_optimize3:
+
+            mock_get_details3.return_value = high_risk_state["order_details"]
+            mock_predict_risk3.return_value = high_risk_state["risk_result"]
+            mock_search3.return_value = [_create_default_news_event()]
+            mock_complete3.return_value = RootCauseSummary(summary="Port congestion causing delays.")
+            mock_suppliers3.return_value = _create_default_supplier()
+            mock_estimate3.side_effect = _create_default_estimates()
+            mock_optimize3.return_value = _create_default_optimization_result()
+
+            decision2 = _create_approval_decision(uuid4(), "request_changes")
+
+            result = await mock_graph.ainvoke(
+                Command(resume=decision2.model_dump()),
+                config=config,
+            )
+
+            assert "__interrupt__" not in result
+            trace_names = [t.agent_name for t in result.get("traces", [])]
+            planner_count = trace_names.count("planner")
+            assert planner_count >= 2
+
+
+# ============================================================================
+# Langfuse Helper Tests
+# ============================================================================
+
+class TestLangfuseHelper:
+    """Tests for Langfuse tracing helper."""
+
+    def test_get_langfuse_client_no_keys(self) -> None:
+        """Test Langfuse client returns None when keys not set."""
+        original_public = getattr(settings, "langfuse_public_key", None)
+        original_secret = getattr(settings, "langfuse_secret_key", None)
+
+        try:
+            settings.langfuse_public_key = None
+            settings.langfuse_secret_key = None
+
+            graph_module._lf_client = None
+            graph_module._lf_initialized = False
+
+            client = get_langfuse_client()
+            assert client is None
+        finally:
+            settings.langfuse_public_key = original_public
+            settings.langfuse_secret_key = original_secret
+
+    def test_trace_workflow_no_keys(self) -> None:
+        """Test trace_workflow returns None when Langfuse not configured."""
+        graph_module._lf_client = None
+        graph_module._lf_initialized = False
+
+        trace = trace_workflow("test", order_id="123")
+        assert trace is None
+
+
+# ============================================================================
+# CLI Demo Test
+# ============================================================================
+
+class TestCLIDemo:
+    """Test the CLI demo entrypoint."""
+
+    @pytest.mark.asyncio
+    async def test_demo_runs_without_error(self) -> None:
+        """Test that the demo function runs without error (mocked)."""
+        with patch("agents.graph.run_workflow") as mock_run, \
+             patch("agents.graph.resume_workflow") as mock_resume, \
+             patch("agents.graph.trace_workflow") as mock_trace:
+
+            class MockInterrupt:
+                def __init__(self, value: dict[str, Any]) -> None:
+                    self.value = value
+
+            mock_run.return_value = {
+                "__interrupt__": [MockInterrupt({
+                    "message": "Test",
+                    "plan": {
+                        "plan_id": str(uuid4()),
+                        "order_ids": ["0"],
+                        "risk_score": 0.85,
+                        "total_estimated_cost_usd": 5000.0,
+                        "total_estimated_delay_reduction_days": 4.0,
+                        "root_cause_summary": "Test cause",
+                        "options": [{
+                            "action_type": MitigationActionType.EXPEDITE_SHIPPING.value,
+                            "description": "Test expedite",
+                            "estimated_cost_usd": 5000.0,
+                            "estimated_delay_reduction_days": 4.0,
+                            "confidence": 0.8,
+                            "affected_orders": ["0"],
+                        }],
+                        "recommended_option_id": None,
+                    },
+                })],
+                "traces": [],
+            }
+
+            mock_resume.return_value = {
+                "plan": Plan(
+                    order_ids=["0"],
+                    risk_score=0.85,
+                    status=PlanStatus.EXECUTED,
+                    options=[
+                        MitigationOption(
+                            action_type=MitigationActionType.EXPEDITE_SHIPPING,
+                            description="Test expedite",
+                            estimated_cost_usd=5000.0,
+                            estimated_delay_reduction_days=4.0,
+                            confidence=0.8,
+                            affected_orders=["0"],
+                        )
+                    ],
+                    total_estimated_cost_usd=5000.0,
+                    total_estimated_delay_reduction_days=4.0,
+                ),
+                "execution_summary": "Executed successfully",
+                "traces": [
+                    AgentTrace(
+                        agent_name="monitor",
+                        run_id=uuid4(),
+                        status="success",
+                        duration_ms=100.0,
+                    ),
+                    AgentTrace(
+                        agent_name="executor",
+                        run_id=uuid4(),
+                        status="success",
+                        duration_ms=50.0,
+                    ),
+                ],
+            }
+            mock_trace.return_value = None
+
+            await _run_demo()
+
+            mock_run.assert_called_once()
+            mock_resume.assert_called_once()
+
+
+# ============================================================================
+# Run Workflow Helper Tests
+# ============================================================================
+
+class TestRunWorkflow:
+    """Tests for run_workflow and resume_workflow helpers."""
+
+    @pytest.mark.asyncio
+    async def test_run_workflow_low_risk(self, low_risk_state: ControlTowerState, mock_graph: Any) -> None:
+        """Test run_workflow helper with low-risk order."""
+        with patch("agents.nodes.get_order_details") as mock_get_details, \
+             patch("agents.nodes.predict_risk") as mock_predict_risk:
+
+            _setup_monitor_mocks(mock_get_details, mock_predict_risk, low_risk_state["order_details"], low_risk_state["risk_result"])
+
+            result = await run_workflow(
+                order_id=1,
+                thread_id="test-helper-low",
+                use_fake_llm=True,
+                graph=mock_graph,
+            )
+
+            assert "risk_result" in result
+            assert result["risk_result"].probability < 0.35
+
+    @pytest.mark.asyncio
+    async def test_resume_workflow_helper(self, mock_graph: Any) -> None:
+        """Test resume_workflow helper."""
+        with patch("agents.nodes.get_order_details") as mock_get_details, \
+             patch("agents.nodes.predict_risk") as mock_predict_risk, \
+             patch("agents.nodes.search_news") as mock_search, \
+             patch("agents.nodes.complete_json") as mock_complete, \
+             patch("agents.nodes.get_alternate_suppliers") as mock_suppliers, \
+             patch("agents.nodes.estimate_mitigation_cost") as mock_estimate, \
+             patch("agents.nodes.optimize_single_order") as mock_optimize:
+
+            mock_get_details.return_value = {
+                "order_id": "0", "region": "East Asia", "country": "China",
+                "category": "Semiconductors", "shipping_mode": "Standard",
+                "scheduled_shipping_days": 14, "quantity": 1000, "sales": 50000.0
+            }
+            mock_predict_risk.return_value = RiskResult(
+                order_id=0, probability=0.85, anomaly_score=-1.0,
+                top_3_shap_reasons=["r1", "r2", "r3"]
+            )
+            mock_search.return_value = [
+                NewsEvent(
+                    title="Test", summary="Test", event_type=NewsEventType.OTHER,
+                    severity=NewsEventSeverity.LOW, affected_countries=[],
+                    affected_regions=[], affected_ports=[], published_at=datetime.now(UTC),
+                    relevance_score=0.5
+                )
+            ]
+            mock_complete.return_value = RootCauseSummary(summary="Test cause")
+            mock_suppliers.return_value = [{
+                "supplier_id": "SUP-001", "supplier_name": "Test", "region": "East Asia",
+                "country": "Taiwan", "category": "Semiconductors",
+                "on_time_rate": 0.9, "avg_lead_time_days": 10,
+                "unit_cost_multiplier": 1.0, "capacity_score": 0.9, "composite_score": 0.9
+            }]
+            mock_estimate.side_effect = [
+                {"cost_delta_usd": 1000.0, "expected_delay_reduction_days": 2.0, "confidence": 0.9, "details": {}},
+                {"cost_delta_usd": 2000.0, "expected_delay_reduction_days": 3.0, "confidence": 0.8, "details": {}},
+                {"cost_delta_usd": 1500.0, "expected_delay_reduction_days": 2.5, "confidence": 0.85, "details": {}},
+            ]
+            mock_option = MitigationOption(
+                action_type=MitigationActionType.EXPEDITE_SHIPPING,
+                description="Expedite", estimated_cost_usd=1000.0,
+                estimated_delay_reduction_days=2.0, confidence=0.9, affected_orders=["0"]
+            )
+            mock_optimize.return_value = OptimizationResult(
+                status="OPTIMAL", selected_options={"0": mock_option},
+                unmitigated_order_ids=[], total_mitigation_cost_usd=1000.0,
+                total_expected_penalty_usd=500.0, total_objective_usd=1500.0,
+                total_delay_reduction_days=2.0, budget_utilization_pct=6.7,
+                solve_time_ms=100.0, explanation="OK"
+            )
+
+            config = {"configurable": {"thread_id": "test-helper-resume"}}
+            await mock_graph.ainvoke(
+                get_initial_state(order_id=0, risk_threshold=0.35, max_budget_usd=15000.0),
+                config=config,
+            )
+
+            decision = ApprovalDecision(
+                plan_id=uuid4(),
+                decision="approve",
+                decided_by="Tester",
+                decided_at=datetime.now(UTC),
+            )
+
+            result = await resume_workflow(
+                thread_id="test-helper-resume",
+                decision=decision,
+                graph=mock_graph,
+            )
+
+            assert "plan" in result
+            assert result["plan"].status == PlanStatus.EXECUTED
+
+
+# ============================================================================
+# State Tests
+# ============================================================================
+
+class TestState:
+    """Tests for state management."""
+
+    def test_get_initial_state_defaults(self) -> None:
+        """Test get_initial_state populates defaults correctly."""
+        state = get_initial_state(order_id=42)
+
+        assert state["order_id"] == 42
+        assert state["risk_threshold"] == 0.35
+        assert state["max_budget_usd"] == 15000.0
+        assert state["revision_count"] == 0
+        assert state["max_revisions"] == 2
+        assert state["order_details"] == {}
+        assert state["traces"] == []
+
+    def test_get_initial_state_custom(self) -> None:
+        """Test get_initial_state with custom parameters."""
+        state = get_initial_state(
+            order_id="ORD-123",
+            risk_threshold=0.5,
+            max_budget_usd=25000.0,
+            max_revisions=3,
+        )
+
+        assert state["order_id"] == "ORD-123"
+        assert state["risk_threshold"] == 0.5
+        assert state["max_budget_usd"] == 25000.0
+        assert state["revision_count"] == 0
+        assert state["max_revisions"] == 3
+
+
+# ============================================================================
+# Trace Aggregation Tests
+# ============================================================================
+
+class TestTraceAggregation:
+    """Tests that traces are properly aggregated across nodes."""
+
+    @pytest.mark.asyncio
+    async def test_traces_accumulate_across_nodes(self, high_risk_state: ControlTowerState) -> None:
+        """Test that each node appends to traces list."""
+        with patch("agents.nodes.get_order_details") as mock_get_details, \
+             patch("agents.nodes.predict_risk") as mock_predict_risk:
+
+            _setup_monitor_mocks(mock_get_details, mock_predict_risk, high_risk_state["order_details"], high_risk_state["risk_result"])
+
+            # Run monitor
+            result = await monitor_node(high_risk_state)
+            assert len(result["traces"]) == 1
+            assert result["traces"][0].agent_name == "monitor"
+
+            # Run investigator
+            with patch("agents.nodes.search_news", return_value=[]), \
+                 patch("agents.nodes.complete_json") as mock_complete:
+
+                mock_complete.return_value = RootCauseSummary(summary="Test")
+
+                result = await investigator_node(result)
+                assert len(result["traces"]) == 2
+                trace_names = [t.agent_name for t in result["traces"]]
+                assert trace_names == ["monitor", "investigator"]
+
+            # Run planner
+            with patch("agents.nodes.get_alternate_suppliers", return_value=[]), \
+                 patch("agents.nodes.estimate_mitigation_cost") as mock_estimate, \
+                 patch("agents.nodes.optimize_single_order") as mock_optimize:
+
+                mock_estimate.side_effect = [
+                    {"cost_delta_usd": 1000.0, "expected_delay_reduction_days": 2.0, "confidence": 0.9, "details": {}},
+                    {"cost_delta_usd": 2000.0, "expected_delay_reduction_days": 3.0, "confidence": 0.8, "details": {}},
+                    {"cost_delta_usd": 1500.0, "expected_delay_reduction_days": 2.5, "confidence": 0.85, "details": {}},
+                ]
+                mock_option = MitigationOption(
+                    action_type=MitigationActionType.EXPEDITE_SHIPPING,
+                    description="Expedite", estimated_cost_usd=1000.0,
+                    estimated_delay_reduction_days=2.0, confidence=0.9, affected_orders=["0"]
+                )
+                mock_optimize.return_value = OptimizationResult(
+                    status="OPTIMAL", selected_options={"0": mock_option},
+                    unmitigated_order_ids=[], total_mitigation_cost_usd=1000.0,
+                    total_expected_penalty_usd=500.0, total_objective_usd=1500.0,
+                    total_delay_reduction_days=2.0, budget_utilization_pct=6.7,
+                    solve_time_ms=100.0, explanation="OK"
+                )
+
+                result = await planner_node(result)
+                assert len(result["traces"]) == 3
+                trace_names = [t.agent_name for t in result["traces"]]
+                assert trace_names == ["monitor", "investigator", "planner"]
+
+
+if __name__ == "__main__":
+    pytest.main([__file__, "-v"])

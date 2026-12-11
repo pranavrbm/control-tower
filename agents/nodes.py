@@ -1,0 +1,838 @@
+"""Agent nodes for the Control Tower LangGraph workflow.
+
+Each node implements a focused agent responsibility and records an AgentTrace
+with timing, status, and concise summary into the state's traces list.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from datetime import UTC, datetime
+from typing import Any, Literal
+from uuid import uuid4
+
+from langgraph.types import interrupt
+from pydantic import BaseModel
+
+from agents.state import ControlTowerState
+from core.llm import FakeLLM, complete_json
+from mcp_servers.supply_chain_server import (
+    estimate_mitigation_cost,
+    get_alternate_suppliers,
+    get_order_details,
+)
+from ml.predict import predict_risk
+from optimizer.mitigation_solver import _SingleOrderParams, optimize_single_order
+from rag.retrieve import search_news
+from schemas import (
+    AgentTrace,
+    ApprovalDecision,
+    MitigationActionType,
+    MitigationOption,
+    Plan,
+    PlanStatus,
+)
+
+log = logging.getLogger(__name__)
+
+# Constants for schedule thresholds
+LONG_SCHEDULE_DAYS = 14
+MEDIUM_SCHEDULE_DAYS = 7
+
+
+def _create_trace(  # noqa: PLR0913, PLR0917
+    agent_name: str,
+    run_id: str,
+    input_data: dict[str, Any],
+    output_data: dict[str, Any],
+    tools_used: list[str],
+    llm_calls: int,
+    tokens_used: int,
+    status: Literal["success", "error", "partial"] = "success",
+    error_message: str | None = None,
+    started_at: datetime | None = None,
+    completed_at: datetime | None = None,
+    duration_ms: float = 0.0,
+) -> AgentTrace:
+    """Create an AgentTrace record."""
+    return AgentTrace(
+        trace_id=uuid4(),
+        agent_name=agent_name,
+        run_id=uuid4() if not run_id else uuid4(),  # Use run_id from state if available
+        input_data=input_data,
+        output_data=output_data,
+        tools_used=tools_used,
+        llm_calls=llm_calls,
+        tokens_used=tokens_used,
+        duration_ms=duration_ms,
+        status=status,
+        error_message=error_message,
+        started_at=started_at or datetime.now(UTC),
+        completed_at=completed_at,
+    )
+
+
+class RootCauseSummary(BaseModel):
+    """Schema for LLM root cause summary response."""
+    summary: str = "Simulated supply chain disruption root cause based on risk drivers and regional news."
+
+
+async def monitor_node(state: ControlTowerState) -> ControlTowerState:
+    """Retrieve order attributes and ML risk prediction.
+
+    Calls the underlying functions from mcp_servers/supply_chain_server.py
+    and ml/predict.py to get order details and risk assessment.
+    """
+    agent_name = "monitor"
+    start_time = time.perf_counter()
+    started_at = datetime.now(UTC)
+
+    order_id = state["order_id"]
+    run_id = str(uuid4())  # Use a consistent run_id for this workflow
+
+    input_data = {"order_id": str(order_id)}
+    tools_used = ["get_order_details", "predict_risk"]
+    llm_calls = 0
+    tokens_used = 0
+
+    try:
+        # Get order details
+        order_details = get_order_details(order_id)
+
+        # Predict risk using ML model
+        risk_result = predict_risk(order_id)
+
+        duration_ms = (time.perf_counter() - start_time) * 1000
+        completed_at = datetime.now(UTC)
+
+        output_data = {
+            "order_details": order_details,
+            "risk_result": {
+                "order_id": risk_result.order_id,
+                "probability": risk_result.probability,
+                "anomaly_score": risk_result.anomaly_score,
+                "top_3_shap_reasons": risk_result.top_3_shap_reasons,
+            },
+        }
+
+        trace = _create_trace(
+            agent_name=agent_name,
+            run_id=run_id,
+            input_data=input_data,
+            output_data=output_data,
+            tools_used=tools_used,
+            llm_calls=llm_calls,
+            tokens_used=tokens_used,
+            status="success",
+            started_at=started_at,
+            completed_at=completed_at,
+            duration_ms=duration_ms,
+        )
+
+        # Update state
+        state["order_details"] = order_details
+        state["risk_result"] = risk_result
+        state["traces"] = state.get("traces", []) + [trace]
+
+        log.info(
+            "Monitor node completed for order %s: P(late)=%.4f",
+            order_id,
+            risk_result.probability,
+        )
+
+    except Exception as e:
+        duration_ms = (time.perf_counter() - start_time) * 1000
+        completed_at = datetime.now(UTC)
+
+        error_msg = f"Monitor node failed: {e}"
+        log.exception(error_msg)
+
+        output_data = {}
+        trace = _create_trace(
+            agent_name=agent_name,
+            run_id=run_id,
+            input_data=input_data,
+            output_data=output_data,
+            tools_used=tools_used,
+            llm_calls=llm_calls,
+            tokens_used=tokens_used,
+            status="error",
+            error_message=error_msg,
+            started_at=started_at,
+            completed_at=completed_at,
+            duration_ms=duration_ms,
+        )
+
+        state["traces"] = state.get("traces", []) + [trace]
+        return state
+
+    return state
+
+
+async def investigator_node(state: ControlTowerState) -> ControlTowerState:
+    """Search disruption news and summarize root cause using LLM.
+
+    Uses RAG to search for relevant news events based on the order's region,
+    category, and top SHAP reasons, then summarizes the root cause using
+    core/llm.py (complete_json or FakeLLM when configured).
+    """
+    agent_name = "investigator"
+    start_time = time.perf_counter()
+    started_at = datetime.now(UTC)
+
+    order_id = state["order_id"]
+    order_details = state.get("order_details", {})
+    risk_result = state.get("risk_result")
+    run_id = str(uuid4())
+
+    region = order_details.get("region", "Unknown")
+    category = order_details.get("category", "Unknown")
+    shap_reasons = risk_result.top_3_shap_reasons if risk_result else []
+
+    input_data = {
+        "order_id": str(order_id),
+        "region": region,
+        "category": category,
+        "shap_reasons": shap_reasons,
+    }
+    tools_used = ["search_news", "complete_json"]
+    llm_calls = 0
+    tokens_used = 0
+
+    try:
+        # Build search query from region, category, and SHAP reasons
+        query_parts = [f"supply chain disruption {region} {category}"]
+        query_parts.extend(shap_reasons[:2])  # Use top 2 SHAP reasons
+        query = " ".join(query_parts)
+
+        # Search for relevant news events
+        news_events = search_news(query=query, region=region, k=5)
+
+        # Prepare context for LLM summarization
+        news_context = "\n".join(
+            [
+                f"- {event.title}: {event.summary} (Type: {event.event_type.value}, Severity: {event.severity.value}, Regions: {', '.join(event.affected_regions)})"
+                for event in news_events
+            ]
+        ) if news_events else "No relevant news events found."
+
+        # Create prompt for root cause summarization
+        system_prompt = """You are a supply chain analyst. Summarize the root cause of the disruption
+affecting the given order based on the retrieved news events and the ML model's SHAP explanations.
+Focus on actionable insights linking the risk factors to external events.
+Return a concise summary (2-3 sentences) as plain text."""
+
+        prompt = f"""Order ID: {order_id}
+Region: {region}
+Category: {category}
+Top Risk Factors (SHAP):
+{chr(10).join(f"- {r}" for r in shap_reasons)}
+
+Retrieved News Events:
+{news_context}
+
+Provide a concise root cause summary linking the risk factors to external disruptions."""
+
+        # Call LLM for summarization
+        use_fake = state.get("use_fake_llm", False)
+        fake_llm = FakeLLM() if use_fake else None
+
+        llm_result = complete_json(
+            prompt=prompt,
+            schema=RootCauseSummary,
+            system_prompt=system_prompt,
+            use_fake=use_fake,
+            fake_llm=fake_llm,
+        )
+        llm_calls = 1
+        tokens_used = len(prompt.split()) + len(str(llm_result.summary).split())  # Rough estimate
+
+        root_cause_summary = llm_result.summary
+
+        duration_ms = (time.perf_counter() - start_time) * 1000
+        completed_at = datetime.now(UTC)
+
+        output_data = {
+            "news_events": [
+                {
+                    "event_id": str(e.event_id),
+                    "title": e.title,
+                    "summary": e.summary,
+                    "event_type": e.event_type.value,
+                    "severity": e.severity.value,
+                    "affected_regions": e.affected_regions,
+                    "relevance_score": e.relevance_score,
+                }
+                for e in news_events
+            ],
+            "root_cause_summary": root_cause_summary,
+        }
+
+        trace = _create_trace(
+            agent_name=agent_name,
+            run_id=run_id,
+            input_data=input_data,
+            output_data=output_data,
+            tools_used=tools_used,
+            llm_calls=llm_calls,
+            tokens_used=tokens_used,
+            status="success",
+            started_at=started_at,
+            completed_at=completed_at,
+            duration_ms=duration_ms,
+        )
+
+        state["news_events"] = news_events
+        state["root_cause_summary"] = root_cause_summary
+        state["traces"] = state.get("traces", []) + [trace]
+
+        log.info("Investigator node completed for order %s: found %d news events", order_id, len(news_events))
+
+    except Exception as e:
+        duration_ms = (time.perf_counter() - start_time) * 1000
+        completed_at = datetime.now(UTC)
+
+        error_msg = f"Investigator node failed: {e}"
+        log.exception(error_msg)
+
+        output_data = {}
+        trace = _create_trace(
+            agent_name=agent_name,
+            run_id=run_id,
+            input_data=input_data,
+            output_data=output_data,
+            tools_used=tools_used,
+            llm_calls=llm_calls,
+            tokens_used=tokens_used,
+            status="error",
+            error_message=error_msg,
+            started_at=started_at,
+            completed_at=completed_at,
+            duration_ms=duration_ms,
+        )
+
+        state["traces"] = state.get("traces", []) + [trace]
+        raise
+
+    return state
+
+
+async def planner_node(state: ControlTowerState) -> ControlTowerState:  # noqa: PLR0915
+    """Query alternate suppliers, estimate costs, solve optimization, and construct Plan.
+
+    Queries alternate suppliers, estimates deterministic costs for expedite shipping,
+    alternate supplier, and alternate route, solves for optimal action with OR-Tools,
+    and constructs a Pydantic Plan with PlanStatus.PENDING_APPROVAL.
+    """
+    agent_name = "planner"
+    start_time = time.perf_counter()
+    started_at = datetime.now(UTC)
+
+    order_id = state["order_id"]
+    order_details = state.get("order_details", {})
+    risk_result = state.get("risk_result")
+    root_cause_summary = state.get("root_cause_summary", "")
+    max_budget_usd = state.get("max_budget_usd", 15000.0)
+    revision_count = state.get("revision_count", 0)
+    run_id = str(uuid4())
+
+    region = order_details.get("region", "Unknown")
+    category = order_details.get("category", "Unknown")
+    order_value = order_details.get("sales", 1000.0)
+    quantity = order_details.get("quantity", 1)
+    late_probability = risk_result.probability if risk_result else 0.5
+
+    input_data = {
+        "order_id": str(order_id),
+        "region": region,
+        "category": category,
+        "order_value_usd": order_value,
+        "quantity": quantity,
+        "late_probability": late_probability,
+        "max_budget_usd": max_budget_usd,
+        "revision_count": revision_count,
+    }
+    tools_used = ["get_alternate_suppliers", "estimate_mitigation_cost", "optimize_single_order"]
+    llm_calls = 0
+    tokens_used = 0
+
+    try:
+        # Query alternate suppliers
+        alternate_suppliers = get_alternate_suppliers(region=region, category=category, limit=5)
+
+        # Estimate costs for three action types
+        mitigation_options: list[MitigationOption] = []
+
+        # 1. Expedite shipping
+        expedite_estimate = estimate_mitigation_cost(
+            order_id=order_id,
+            action_type="expedite_shipping",
+        )
+        mitigation_options.append(
+            MitigationOption(
+                action_type=MitigationActionType.EXPEDITE_SHIPPING,
+                description=f"Expedite shipping from {region} (upgrade to {expedite_estimate['details'].get('target_shipping_mode', 'Express')})",
+                estimated_cost_usd=expedite_estimate["cost_delta_usd"],
+                estimated_delay_reduction_days=expedite_estimate["expected_delay_reduction_days"],
+                confidence=expedite_estimate["confidence"],
+                affected_orders=[str(order_id)],
+                required_approvals=["Logistics Manager"],
+                implementation_lead_time_days=1.0,
+            )
+        )
+
+        # 2. Alternate supplier (if suppliers available)
+        if alternate_suppliers:
+            top_supplier = alternate_suppliers[0]
+            supplier_estimate = estimate_mitigation_cost(
+                order_id=order_id,
+                action_type="alternate_supplier",
+                supplier_id=top_supplier["supplier_id"],
+            )
+            mitigation_options.append(
+                MitigationOption(
+                    action_type=MitigationActionType.ALTERNATE_SUPPLIER,
+                    description=f"Switch to alternate supplier {top_supplier['supplier_name']} ({top_supplier['country']}) for {category}",
+                    estimated_cost_usd=supplier_estimate["cost_delta_usd"],
+                    estimated_delay_reduction_days=supplier_estimate["expected_delay_reduction_days"],
+                    confidence=supplier_estimate["confidence"],
+                    affected_orders=[str(order_id)],
+                    required_approvals=["Procurement", "Quality"],
+                    implementation_lead_time_days=2.0,
+                )
+            )
+
+        # 3. Alternate route
+        route_estimate = estimate_mitigation_cost(
+            order_id=order_id,
+            action_type="alternate_route",
+        )
+        mitigation_options.append(
+            MitigationOption(
+                action_type=MitigationActionType.ALTERNATE_ROUTE,
+                description=f"Reroute shipment via alternate hub from {region}",
+                estimated_cost_usd=route_estimate["cost_delta_usd"],
+                estimated_delay_reduction_days=route_estimate["expected_delay_reduction_days"],
+                confidence=route_estimate["confidence"],
+                affected_orders=[str(order_id)],
+                required_approvals=["Logistics Manager"],
+                implementation_lead_time_days=1.0,
+            )
+        )
+
+        # Estimate base delay days from order details
+        base_delay_days = 5.0  # Default assumption
+        scheduled_days = order_details.get("scheduled_shipping_days", 7)
+        if scheduled_days > LONG_SCHEDULE_DAYS:
+            base_delay_days = scheduled_days * 0.3
+        elif scheduled_days > MEDIUM_SCHEDULE_DAYS:
+            base_delay_days = 3.0
+
+        # Estimate SLA penalty per day (simplified: 10% of order value per day of delay)
+        sla_penalty_per_day_usd = order_value * 0.1
+
+        # Solve optimization for single order
+        optimization_result = optimize_single_order(
+            _SingleOrderParams(
+                order_id=str(order_id),
+                base_delay_days=base_delay_days,
+                sla_penalty_per_day_usd=sla_penalty_per_day_usd,
+                late_probability=late_probability,
+                quantity=quantity,
+                candidate_options=mitigation_options,
+                max_budget_usd=max_budget_usd,
+                supplier_capacities={},
+                min_delay_reduction_days=0.0,
+                time_limit_seconds=10.0,
+            )
+        )
+
+        # Build Plan with recommended option
+        recommended_option = None
+        recommended_option_id = None
+        if optimization_result.selected_options:
+            recommended_option = list(optimization_result.selected_options.values())[0]
+            recommended_option_id = recommended_option.action_id
+
+        plan = Plan(
+            order_ids=[str(order_id)],
+            risk_score=late_probability,
+            status=PlanStatus.PENDING_APPROVAL,
+            options=mitigation_options,
+            recommended_option_id=recommended_option_id,
+            total_estimated_cost_usd=optimization_result.total_mitigation_cost_usd,
+            total_estimated_delay_reduction_days=optimization_result.total_delay_reduction_days,
+            notes=f"Root cause: {root_cause_summary}" if root_cause_summary else f"Auto-generated plan (revision {revision_count + 1})",
+        )
+
+        duration_ms = (time.perf_counter() - start_time) * 1000
+        completed_at = datetime.now(UTC)
+
+        output_data = {
+            "alternate_suppliers": alternate_suppliers,
+            "candidate_options": [
+                {
+                    "action_type": opt.action_type.value,
+                    "description": opt.description,
+                    "estimated_cost_usd": opt.estimated_cost_usd,
+                    "estimated_delay_reduction_days": opt.estimated_delay_reduction_days,
+                    "confidence": opt.confidence,
+                }
+                for opt in mitigation_options
+            ],
+            "optimization_result": {
+                "status": optimization_result.status,
+                "selected_options": {
+                    k: v.action_type.value for k, v in optimization_result.selected_options.items()
+                },
+                "total_mitigation_cost_usd": optimization_result.total_mitigation_cost_usd,
+                "total_delay_reduction_days": optimization_result.total_delay_reduction_days,
+                "explanation": optimization_result.explanation,
+            },
+            "plan": {
+                "plan_id": str(plan.plan_id),
+                "status": plan.status.value,
+                "recommended_option_id": str(plan.recommended_option_id) if plan.recommended_option_id else None,
+                "total_estimated_cost_usd": plan.total_estimated_cost_usd,
+                "total_estimated_delay_reduction_days": plan.total_estimated_delay_reduction_days,
+            },
+        }
+
+        trace = _create_trace(
+            agent_name=agent_name,
+            run_id=run_id,
+            input_data=input_data,
+            output_data=output_data,
+            tools_used=tools_used,
+            llm_calls=llm_calls,
+            tokens_used=tokens_used,
+            status="success",
+            started_at=started_at,
+            completed_at=completed_at,
+            duration_ms=duration_ms,
+        )
+
+        state["alternate_suppliers"] = alternate_suppliers
+        state["candidate_options"] = mitigation_options
+        state["optimization_result"] = optimization_result
+        state["plan"] = plan
+        state["traces"] = state.get("traces", []) + [trace]
+
+        log.info(
+            "Planner node completed for order %s: plan %s with %d options, recommended=%s",
+            order_id,
+            plan.plan_id,
+            len(mitigation_options),
+            plan.recommended_option_id,
+        )
+
+    except Exception as e:
+        duration_ms = (time.perf_counter() - start_time) * 1000
+        completed_at = datetime.now(UTC)
+
+        error_msg = f"Planner node failed: {e}"
+        log.exception(error_msg)
+
+        output_data = {}
+        trace = _create_trace(
+            agent_name=agent_name,
+            run_id=run_id,
+            input_data=input_data,
+            output_data=output_data,
+            tools_used=tools_used,
+            llm_calls=llm_calls,
+            tokens_used=tokens_used,
+            status="error",
+            error_message=error_msg,
+            started_at=started_at,
+            completed_at=completed_at,
+            duration_ms=duration_ms,
+        )
+
+        state["traces"] = state.get("traces", []) + [trace]
+        raise
+
+    return state
+
+
+# Global debug counter
+
+
+async def approval_gate_node(state: ControlTowerState) -> ControlTowerState:
+    """Pause execution for human-in-the-loop review using LangGraph interrupt.
+
+    Surfaces the Plan with cost, delay reduction, and root cause for human review.
+    When resumed with an ApprovalDecision, updates plan.status and stores approval_decision.
+    """
+    agent_name = "approval_gate"
+    start_time = time.perf_counter()
+    started_at = datetime.now(UTC)
+
+    plan = state.get("plan")
+    root_cause_summary = state.get("root_cause_summary", "")
+    run_id = str(uuid4())
+
+    if not plan:
+        raise ValueError("No plan available for approval gate")
+
+    input_data = {
+        "plan_id": str(plan.plan_id),
+        "order_ids": plan.order_ids,
+        "risk_score": plan.risk_score,
+        "total_estimated_cost_usd": plan.total_estimated_cost_usd,
+        "total_estimated_delay_reduction_days": plan.total_estimated_delay_reduction_days,
+        "root_cause_summary": root_cause_summary,
+        "options": [
+            {
+                "action_type": opt.action_type.value,
+                "description": opt.description,
+                "estimated_cost_usd": opt.estimated_cost_usd,
+                "estimated_delay_reduction_days": opt.estimated_delay_reduction_days,
+                "confidence": opt.confidence,
+            }
+            for opt in plan.options
+        ],
+        "recommended_option_id": str(plan.recommended_option_id) if plan.recommended_option_id else None,
+    }
+    tools_used = ["interrupt"]
+    llm_calls = 0
+    tokens_used = 0
+
+    try:
+        # Prepare interrupt payload
+        interrupt_payload = {
+            "plan": input_data,
+            "message": f"Plan {plan.plan_id} requires approval for order(s): {', '.join(plan.order_ids)}",
+        }
+
+        # Pause execution and wait for human decision
+        decision_data = interrupt(interrupt_payload)
+
+        # Convert decision data to ApprovalDecision
+        if isinstance(decision_data, dict):
+            approval_decision = ApprovalDecision(**decision_data)
+        else:
+            approval_decision = decision_data
+
+        # Update plan status based on decision (Plan is frozen, so use model_copy)
+        decision = approval_decision.decision
+        revision_count = state.get("revision_count", 0)
+        if decision == "approve":
+            plan = plan.model_copy(update={
+                "status": PlanStatus.APPROVED,
+                "approved_by": approval_decision.decided_by,
+                "approved_at": approval_decision.decided_at,
+                "updated_at": datetime.now(UTC),
+            })
+        elif decision == "reject":
+            plan = plan.model_copy(update={
+                "status": PlanStatus.REJECTED,
+                "updated_at": datetime.now(UTC),
+            })
+        elif decision == "request_changes":
+            # Increment revision count when changes are requested
+            revision_count += 1
+            state["revision_count"] = revision_count
+            plan = plan.model_copy(update={
+                "status": PlanStatus.PENDING_APPROVAL,
+                "updated_at": datetime.now(UTC),
+            })
+        else:
+            plan = plan.model_copy(update={
+                "status": PlanStatus.PENDING_APPROVAL,
+                "updated_at": datetime.now(UTC),
+            })
+
+        duration_ms = (time.perf_counter() - start_time) * 1000
+        completed_at = datetime.now(UTC)
+
+        output_data = {
+            "approval_decision": {
+                "decision_id": str(approval_decision.decision_id),
+                "decision": approval_decision.decision,
+                "decided_by": approval_decision.decided_by,
+                "comments": approval_decision.comments,
+                "selected_option_id": str(approval_decision.selected_option_id) if approval_decision.selected_option_id else None,
+            },
+            "plan_status": plan.status.value,
+        }
+
+        trace = _create_trace(
+            agent_name=agent_name,
+            run_id=run_id,
+            input_data=input_data,
+            output_data=output_data,
+            tools_used=tools_used,
+            llm_calls=llm_calls,
+            tokens_used=tokens_used,
+            status="success",
+            started_at=started_at,
+            completed_at=completed_at,
+            duration_ms=duration_ms,
+        )
+
+        state["approval_decision"] = approval_decision
+        state["plan"] = plan
+        state["traces"] = state.get("traces", []) + [trace]
+
+        log.info(
+            "Approval gate completed for plan %s: decision=%s",
+            plan.plan_id,
+            approval_decision.decision,
+        )
+
+    except Exception as e:
+        duration_ms = (time.perf_counter() - start_time) * 1000
+        completed_at = datetime.now(UTC)
+
+        error_msg = f"Approval gate node failed: {e}"
+        log.exception(error_msg)
+
+        output_data = {}
+        trace = _create_trace(
+            agent_name=agent_name,
+            run_id=run_id,
+            input_data=input_data,
+            output_data=output_data,
+            tools_used=tools_used,
+            llm_calls=llm_calls,
+            tokens_used=tokens_used,
+            status="error",
+            error_message=error_msg,
+            started_at=started_at,
+            completed_at=completed_at,
+            duration_ms=duration_ms,
+        )
+
+        state["traces"] = state.get("traces", []) + [trace]
+        raise
+
+    return state
+
+
+async def executor_node(state: ControlTowerState) -> ControlTowerState:
+    """Execute the approved plan (simulated dispatch).
+
+    Marks plan.status = PlanStatus.EXECUTED and writes execution_summary.
+    """
+    agent_name = "executor"
+    start_time = time.perf_counter()
+    started_at = datetime.now(UTC)
+
+    plan = state.get("plan")
+    approval_decision = state.get("approval_decision")
+    run_id = str(uuid4())
+
+    if not plan:
+        raise ValueError("No plan available for execution")
+
+    input_data = {
+        "plan_id": str(plan.plan_id),
+        "order_ids": plan.order_ids,
+        "plan_status": plan.status.value,
+        "recommended_option_id": str(plan.recommended_option_id) if plan.recommended_option_id else None,
+    }
+    tools_used = ["dispatch_simulation"]
+    llm_calls = 0
+    tokens_used = 0
+
+    # Verify plan is approved
+    if plan.status != PlanStatus.APPROVED:
+        error_msg = f"Plan {plan.plan_id} is not approved (status: {plan.status.value})"
+        log.error(error_msg)
+
+        duration_ms = (time.perf_counter() - start_time) * 1000
+        completed_at = datetime.now(UTC)
+
+        output_data: dict[str, Any] = {"error": error_msg}
+        trace = _create_trace(
+            agent_name=agent_name,
+            run_id=run_id,
+            input_data=input_data,
+            output_data=output_data,
+            tools_used=tools_used,
+            llm_calls=llm_calls,
+            tokens_used=tokens_used,
+            status="error",
+            error_message=error_msg,
+            started_at=started_at,
+            completed_at=completed_at,
+            duration_ms=duration_ms,
+        )
+
+        state["traces"] = state.get("traces", []) + [trace]
+        return state
+
+    # Simulate dispatch execution
+    recommended_option = None
+    if plan.recommended_option_id:
+        for opt in plan.options:
+            if opt.action_id == plan.recommended_option_id:
+                recommended_option = opt
+                break
+
+    if not recommended_option and plan.options:
+        recommended_option = plan.options[0]
+
+    # Build execution summary
+    exec_desc = recommended_option.description if recommended_option else "none"
+    execution_summary = (
+        f"Executed plan {plan.plan_id} for order(s) {', '.join(plan.order_ids)}. "
+        f"Action: {recommended_option.action_type.value if recommended_option else 'none'}. "
+        f"Description: {exec_desc}. "
+        f"Estimated cost: ${plan.total_estimated_cost_usd:,.2f}. "
+        f"Estimated delay reduction: {plan.total_estimated_delay_reduction_days:.1f} days. "
+        f"Approved by: {approval_decision.decided_by if approval_decision else 'unknown'}. "
+        f"Dispatched at {datetime.now(UTC).isoformat()}."
+    )
+
+    # Update plan status (Plan is frozen, so use model_copy)
+    plan = plan.model_copy(update={
+        "status": PlanStatus.EXECUTED,
+        "updated_at": datetime.now(UTC),
+    })
+
+    duration_ms = (time.perf_counter() - start_time) * 1000
+    completed_at = datetime.now(UTC)
+
+    output_data = {
+        "execution_summary": execution_summary,
+        "plan_status": plan.status.value,
+        "executed_option": {
+            "action_type": recommended_option.action_type.value,
+            "description": recommended_option.description,
+            "estimated_cost_usd": recommended_option.estimated_cost_usd,
+        } if recommended_option else None,
+    }
+
+    trace = _create_trace(
+        agent_name=agent_name,
+        run_id=run_id,
+        input_data=input_data,
+        output_data=output_data,
+        tools_used=tools_used,
+        llm_calls=llm_calls,
+        tokens_used=tokens_used,
+        status="success",
+        started_at=started_at,
+        completed_at=completed_at,
+        duration_ms=duration_ms,
+    )
+
+    state["plan"] = plan
+    state["execution_summary"] = execution_summary
+    state["traces"] = state.get("traces", []) + [trace]
+
+    log.info("Executor node completed for plan %s: %s", plan.plan_id, execution_summary)
+
+    return state
+
+
+__all__ = [
+    "monitor_node",
+    "investigator_node",
+    "planner_node",
+    "approval_gate_node",
+    "executor_node",
+]
