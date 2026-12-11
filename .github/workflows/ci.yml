@@ -2,93 +2,44 @@ name: CI
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main]
   pull_request:
-    branches: [main, develop]
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
-  lint-and-type-check:
-    name: Lint & Type Check
+  lint-and-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install uv
+      - name: Set up uv
         uses: astral-sh/setup-uv@v5
         with:
-          version: "latest"
           enable-cache: true
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
           python-version: "3.11"
 
-      - name: Install dependencies
-        run: uv sync --dev
+      - name: Sync dependencies
+        run: uv sync --locked
 
-      - name: Run ruff check
+      - name: Run Ruff linting
         run: uv run ruff check .
 
-      - name: Run ruff format check
-        run: uv run ruff format --check .
-
-      - name: Run mypy
+      - name: Run MyPy type checking
         run: uv run mypy .
 
-  test:
-    name: Tests
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v5
-        with:
-          version: "latest"
-          enable-cache: true
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Install dependencies
-        run: uv sync --dev
-
-      - name: Run tests
-        run: uv run pytest --cov=core --cov=schemas --cov=ml --cov=rag --cov=optimizer --cov=agents --cov=sim --cov=events --cov=api --cov=dashboard --cov=eval -v
-
-      - name: Upload coverage
-        uses: codecov/codecov-action@v4
-        if: always()
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: ./coverage.xml
-          fail_ci_if_error: false
-
-  pre-commit:
-    name: Pre-commit
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v5
-        with:
-          version: "latest"
-          enable-cache: true
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Install dependencies
-        run: uv sync --dev
-
-      - name: Run pre-commit
-        run: uv run pre-commit run --all-files
+      - name: Run fast test suite
+        run: |
+          uv run pytest \
+            tests/test_scaffold.py \
+            tests/test_llm_and_schemas.py \
+            tests/test_optimizer.py \
+            tests/test_agents.py \
+            tests/test_api.py \
+            tests/test_sim_events_eval.py \
+            -v

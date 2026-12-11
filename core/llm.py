@@ -104,7 +104,7 @@ class GeminiClient(BaseLLMClient):
         self.api_key = api_key
         self.timeout = timeout
         self.base_url = "https://generativelanguage.googleapis.com/v1beta/models"
-        self.model = "gemini-1.5-flash"
+        self.model = "gemini-2.5-flash"
 
     def get_provider_name(self) -> str:
         return "gemini"

@@ -58,7 +58,8 @@ def compute_kpi_metrics(workflows: list[dict[str, Any]]) -> dict[str, Any]:
 async def api_get(client: httpx.AsyncClient, endpoint: str) -> Any:
     """Make GET request to API."""
     try:
-        response = await client.get(f"{API_URL}{endpoint}", timeout=30.0)
+        async with httpx.AsyncClient(timeout=30.0) as _c:
+            response = await _c.get(f"{API_URL}{endpoint}", timeout=30.0)
     except Exception:
         return None
     else:
@@ -68,7 +69,8 @@ async def api_get(client: httpx.AsyncClient, endpoint: str) -> Any:
 async def api_post(client: httpx.AsyncClient, endpoint: str, json_data: dict[str, Any]) -> dict[str, Any] | None:
     """Make POST request to API."""
     try:
-        response = await client.post(f"{API_URL}{endpoint}", json=json_data, timeout=60.0)
+        async with httpx.AsyncClient(timeout=60.0) as _c:
+            response = await _c.post(f"{API_URL}{endpoint}", json=json_data, timeout=60.0)
     except Exception:
         return None
     else:
@@ -153,8 +155,11 @@ def render_approval_queue(workflows: list[dict[str, Any]], client: httpx.AsyncCl
                 # Fetch full workflow details
                 detail = st.session_state.get(f"wf_detail_{wf['thread_id']}")
                 if not detail:
-                    # In a real async context, we'd fetch this. For now, show from summary.
-                    detail = {"plan": None, "risk_result": None, "root_cause_summary": "Loading..."}
+                    detail = asyncio.run(api_get(client, f"/workflows/{wf['thread_id']}"))
+                    if detail:
+                        st.session_state[f"wf_detail_{wf['thread_id']}"] = detail
+                    else:
+                        detail = {"plan": None, "risk_result": None, "root_cause_summary": "Loading..."}
 
                 if detail.get("risk_result"):
                     rr = detail["risk_result"]
@@ -217,7 +222,8 @@ def render_approval_queue(workflows: list[dict[str, Any]], client: httpx.AsyncCl
 async def _handle_approval(client: httpx.AsyncClient, thread_id: str, decision: str, comments: str) -> None:
     """Handle approval button click."""
     try:
-        result = await client.post(
+        async with httpx.AsyncClient(timeout=60.0) as _c:
+            result = await _c.post(
             f"{API_URL}/workflows/{thread_id}/approve",
             json={"decision": decision, "decided_by": "Control Tower Operator", "comments": comments},
             timeout=60.0,

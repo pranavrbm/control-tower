@@ -1,69 +1,68 @@
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.pytest_cache/
-.coverage
-coverage.xml
-htmlcov/
-.tox/
-.nox/
-.mypy_cache/
-.ruff_cache/
-
-# Virtual environments
-.venv/
-venv/
-env/
-ENV/
-
-# Environment files
+# Environment
 .env
 .env.local
 .env.*.local
+
+# Virtual environment
+.venv/
+venv/
+ENV/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# Build / distribution
+build/
+dist/
+*.egg-info/
+*.egg
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# Type checking
+.mypy_cache/
+.dmypy.json
+
+# Linting
+.ruff_cache/
+
+# Data directories
+data/raw/
+data/processed/
+
+# Models
+models/*.joblib
+models/*.json
+models/*.pkl
+
+# MLflow
+mlruns/
+.mlflow/
+
+# Reports
+reports/*.png
+reports/*.html
 
 # IDE
 .vscode/
 .idea/
 *.swp
 *.swo
-*~
-
-# Data directories
-data/raw/
-data/processed/
-
-# MLflow
-mlruns/
-
-# Reports
-reports/*.png
-reports/*.html
-reports/*.pdf
-
-# Logs
-*.log
-logs/
 
 # OS
 .DS_Store
 Thumbs.db
 
-# Distribution
-dist/
-build/
-*.egg-info/
-*.egg
+# Logs
+*.log
 
 # Docker
-docker-compose.override.yml
-
-# Jupyter
-.ipynb_checkpoints/
-
-# Temporary files
-*.tmp
-*.temp
-.tmp/
-temp/models/
+.docker/
