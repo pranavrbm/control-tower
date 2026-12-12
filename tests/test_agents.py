@@ -34,7 +34,7 @@ from agents.nodes import (
     planner_node,
 )
 from agents.state import ControlTowerState, get_initial_state
-from core.config import settings
+from core.config import get_risk_threshold, settings
 from optimizer.mitigation_solver import OptimizationResult
 from schemas import (
     AgentTrace,
@@ -63,22 +63,7 @@ class RootCauseSummary(BaseModel):
 @pytest.fixture
 def risk_threshold() -> float:
     """Provide the calibrated risk threshold from models/metrics.json (fallback 0.35)."""
-    # Load from models/metrics.json or fallback to 0.35
-    import json
-    from pathlib import Path
-    METRICS_JSON_PATH = Path("models/metrics.json")
-    FALLBACK_THRESHOLD = 0.35
-    
-    if METRICS_JSON_PATH.exists():
-        try:
-            with METRICS_JSON_PATH.open() as f:
-                metrics = json.load(f)
-            threshold = metrics.get("optimal_threshold")
-            if threshold is not None:
-                return float(threshold)
-        except (json.JSONDecodeError, OSError, KeyError, ValueError):
-            pass
-    return FALLBACK_THRESHOLD
+    return get_risk_threshold()
 
 
 @pytest.fixture
@@ -187,8 +172,6 @@ def _setup_planner_mocks(
 
 def _create_default_options() -> list[MitigationOption]:
     """Create default mitigation options."""
-    from datetime import UTC, datetime, timedelta
-    from uuid import uuid4
     return [
         MitigationOption(
             action_id=uuid4(),
@@ -1283,7 +1266,7 @@ class TestRunWorkflow:
 
             config = {"configurable": {"thread_id": "test-helper-resume"}}
             await mock_graph.ainvoke(
-                get_initial_state(order_id=0, risk_threshold=get_risk_threshold(), max_budget_usd=15000.0),
+                get_initial_state(order_id=0, risk_threshold=risk_threshold, max_budget_usd=15000.0),
                 config=config,
             )
 
