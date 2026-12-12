@@ -6,7 +6,7 @@ import re
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, cast
+from typing import Any, Final, Literal, cast
 
 from ortools.sat.python import cp_model
 from pydantic import BaseModel, ConfigDict, Field
@@ -89,29 +89,80 @@ class OptimizationResult(BaseModel):
 
 
 # --- Internal scaling constants ---
+#
+# CP-SAT requires integer coefficients. All monetary values are scaled to cents (1/100 USD)
+# and all delay values are scaled to hundredths of a day (1/100 day).
+#
+# Scaling constants:
+# - COST_SCALE = 100  (cents per dollar) - converts USD to integer cents
+# - DELAY_SCALE = 100 (hundredths per day) - converts days to integer hundredths
+#
+# This ensures exact arithmetic in the solver. The maximum representable value is
+# limited by CP-SAT's 64-bit integer range (~9e18). With these scales:
+# - Max cost: ~$90 trillion (sufficient for any realistic supply chain budget)
+# - Max delay: ~90 trillion days (sufficient for any realistic lead time)
+#
+# Tolerance: Due to rounding during scaling, the solver's objective may differ from
+# the true continuous objective by at most:
+#   - Cost: ±0.5 cents per order (from rounding to nearest cent)
+#   - Delay: ±0.005 days per order (from rounding to nearest hundredth)
+# For N orders, total objective tolerance = N * (0.005 * max_penalty_per_day + 0.005)
+# In practice, with typical values, tolerance is < $0.01 per order.
 
-_CENTS_PER_DOLLAR = 100
-_HUNDREDTHS_PER_DAY = 100
+COST_SCALE: Final[int] = 100  # cents per dollar
+DELAY_SCALE: Final[int] = 100  # hundredths per day
 
 
 def _usd_to_cents(usd: float) -> int:
-    """Convert USD to integer cents for exact CP-SAT arithmetic."""
-    return int(round(usd * _CENTS_PER_DOLLAR))
+    """Convert USD to integer cents for exact CP-SAT arithmetic.
+
+    Uses COST_SCALE (100) to scale. Rounds to nearest cent.
+
+    Args:
+        usd: Amount in USD.
+
+    Returns:
+        Amount in integer cents.
+    """
+    return int(round(usd * COST_SCALE))
 
 
 def _days_to_hundredths(days: float) -> int:
-    """Convert days to integer hundredths for exact CP-SAT arithmetic."""
-    return int(round(days * _HUNDREDTHS_PER_DAY))
+    """Convert days to integer hundredths for exact CP-SAT arithmetic.
+
+    Uses DELAY_SCALE (100) to scale. Rounds to nearest hundredth of a day.
+
+    Args:
+        days: Delay in days.
+
+    Returns:
+        Delay in integer hundredths of a day.
+    """
+    return int(round(days * DELAY_SCALE))
 
 
 def _cents_to_usd(cents: int) -> float:
-    """Convert integer cents back to USD."""
-    return cents / _CENTS_PER_DOLLAR
+    """Convert integer cents back to USD.
+
+    Args:
+        cents: Amount in integer cents.
+
+    Returns:
+        Amount in USD.
+    """
+    return cents / COST_SCALE
 
 
 def _hundredths_to_days(hundredths: int) -> float:
-    """Convert integer hundredths back to days."""
-    return hundredths / _HUNDREDTHS_PER_DAY
+    """Convert integer hundredths back to days.
+
+    Args:
+        hundredths: Delay in integer hundredths of a day.
+
+    Returns:
+        Delay in days.
+    """
+    return hundredths / DELAY_SCALE
 
 
 # --- Solver Implementation ---
@@ -206,7 +257,7 @@ def _build_cp_model(  # noqa: PLR0912, PLR0915
         model.add_exactly_one(order_vars)
 
     # Constraint: Total mitigation cost <= max_budget_usd
-    budget_cents = _usd_to_cents(constraints.max_budget_usd)
+    budget_cents = _usd_to_cents(constraints.max_budget_usd)  # COST_SCALE = 100
     cost_terms: list[cp_model.LinearExpr] = []
     for (order_id, idx), var in x.items():
         data = option_data[(order_id, idx)]
@@ -226,7 +277,7 @@ def _build_cp_model(  # noqa: PLR0912, PLR0915
 
     # Constraint: Minimum total delay reduction
     if constraints.min_delay_reduction_days > 0:
-        min_reduction_hundredths = _days_to_hundredths(constraints.min_delay_reduction_days)
+        min_reduction_hundredths = _days_to_hundredths(constraints.min_delay_reduction_days)  # DELAY_SCALE = 100
         reduction_terms: list[cp_model.LinearExpr] = []
         for (order_id, idx), var in x.items():
             data = option_data[(order_id, idx)]

@@ -2,12 +2,21 @@
 
 > **IMPORTANT**: All parameters documented below are **assumptions, not observed facts**. They are grounded in stated logistics rationale and should be calibrated with real operational data before production use. Do not tune defaults to make any particular policy look better.
 
-This document describes the centralized cost-model assumptions used by the Control Tower mitigation optimizer. All constants are defined in `optimizer/assumptions.py` and imported by:
+This document describes the centralized cost-model assumptions used by the Control Tower mitigation optimizer. All constants are defined in `optimizer/assumptions.py` and `optimizer/options.py` (single source of truth for option generation) and imported by:
 - `mcp_servers/supply_chain_server.py` (MCP tool `estimate_mitigation_cost`)
 - `eval/benchmark.py` (offline evaluation policies)
 - `agents/nodes.py` (planner node)
 
 ---
+
+## Single Source of Truth for Option Generation
+
+All mitigation option generation (cost, delay reduction, confidence) is centralized in `optimizer/options.py::build_mitigation_options()`. This function is the **single source of truth** called by:
+- MCP tool `estimate_mitigation_cost` (`mcp_servers/supply_chain_server.py`)
+- Planner node (`agents/nodes.py::planner_node()`)
+- Offline benchmark (`eval/benchmark.py::_create_mitigation_options()`)
+
+This eliminates duplicated formulas and ensures consistency across all callers.
 
 ## SLA Penalty Model
 
@@ -37,9 +46,16 @@ This ensures decisions vary with order value and risk.
 | Parameter | Default | Rationale |
 |-----------|---------|-----------|
 | `ALTERNATE_SUPPLIER_FIXED_FEE_USD` | $1,000.00 | Qualification/switching costs: quality audits, first-article inspection, contract setup. |
-| `ALTERNATE_SUPPLIER_VARIABLE_RATE` | 0.15 (15% cost premium) | Alternate source typically charges 5–25% higher unit price. |
-| `ALTERNATE_SUPPLIER_DELAY_REDUCTION_DAYS` | 7.0 days | Local/regional alternate can reduce lead time by 5–14 days vs overseas primary. |
+| `ALTERNATE_SUPPLIER_VARIABLE_RATE` | N/A (computed per supplier) | **New formula**: Variable cost = `max(0, unit_cost_multiplier - 1) * order_value_usd`. Only the cost premium above the pool median is charged. |
+| `ALTERNATE_SUPPLIER_DELAY_REDUCTION_DAYS` | N/A (computed per supplier) | **New formula**: Delay reduction = `expected_delay_days_if_late * relative_improvement`, where `relative_improvement = max(0, (pool_late_rate - vendor_late_rate) / pool_late_rate)` capped at 0.8. Computed from USAID SCMS vendor data only. |
 | `ALTERNATE_SUPPLIER_CONFIDENCE` | 0.75 | Qualification risk and capacity uncertainty lower confidence vs expedite. |
+| `ALTERNATE_SUPPLIER_FIXED_FEE_USD` | $1,000.00 | Qualification/switching costs: quality audits, first-article inspection, contract setup. |
+
+**Key Changes from Legacy Model:**
+- **Cost**: Legacy used fixed `variable_rate * order_value_usd` (15%). New model uses supplier-specific `unit_cost_multiplier` from USAID SCMS data: cost = `fixed_fee + max(0, unit_cost_multiplier - 1) * order_value_usd`. If a supplier's cost multiplier ≤ 1.0 (at or below pool median), variable cost is $0.
+- **Delay Reduction**: Legacy used fixed 7 days. New model computes delay reduction from **relative late-rate improvement** within the USAID SCMS vendor pool only. Pool late rate = mean late rate across all SCMS vendors. Vendor late rate = `1 - on_time_rate`. Relative improvement = `max(0, (pool_late_rate - vendor_late_rate) / pool_late_rate)` capped at 0.8. Delay reduction = `base_delay_days * relative_improvement`.
+- **Supplier Labeling**: All SCMS vendors are labeled as "proxy vendor (USAID SCMS)" in option descriptions. No filtering by category or region — the best available SCMS vendor (highest on-time rate) is used when no specific supplier is requested.
+- **No Cross-Dataset Comparison**: SCMS late rates are never compared with DataCo late rates. The pool is strictly USAID SCMS vendors.
 
 ### Alternate Route
 
@@ -76,6 +92,27 @@ The expected delay days for late orders by shipping mode are loaded from `models
 | Second Class | 4.0 | Between Standard and Express |
 
 **Source**: Computed from `delay_days = actual_shipping_days - scheduled_shipping_days` for late orders (`Late_delivery_risk == 1`) in the training split, grouped by `Shipping Mode`.
+
+---
+
+## CP-SAT Integer Scaling
+
+The OR-Tools CP-SAT solver requires integer coefficients. All monetary values are scaled to **cents** (1/100 USD) and all delay values are scaled to **hundredths of a day** (1/100 day).
+
+| Constant | Name | Value | Purpose |
+|----------|------|-------|---------|
+| `COST_SCALE` | cents per dollar | 100 | Converts USD → integer cents for exact arithmetic |
+| `DELAY_SCALE` | hundredths per day | 100 | Converts days → integer hundredths for exact arithmetic |
+
+**Rounding**: Values are rounded to nearest integer during scaling (e.g., `$123.456` → `12346` cents, `3.14159` days → `314` hundredths).
+
+**Tolerance**: Due to rounding, the solver's integer objective may differ from the true continuous objective by at most:
+- Cost: ±0.5 cents per order
+- Delay: ±0.005 days per order
+
+For N orders, total objective tolerance = N × (0.005 × max_penalty_per_day + 0.005). In practice with typical values, tolerance is < $0.01 per order.
+
+The brute-force validation test (`tests/test_optimizer_bruteforce.py`) compares CP-SAT with exhaustive enumeration on 50 random instances (≤6 orders × 3 options) and verifies objectives agree within this scaling tolerance.
 
 ---
 
@@ -136,8 +173,11 @@ Before production use, calibrate these assumptions with real data:
 
 ## File Reference
 
-- **Source of truth**: `optimizer/assumptions.py`
+- **Source of truth (constants)**: `optimizer/assumptions.py`
+- **Source of truth (option generation)**: `optimizer/options.py::build_mitigation_options()`
 - **Delay stats**: `models/delay_stats.json` (generated by `ml/data.py::run_pipeline()`)
 - **MCP tool**: `mcp_servers/supply_chain_server.py::estimate_mitigation_cost()`
 - **Benchmark**: `eval/benchmark.py::_create_mitigation_options()`
 - **Planner**: `agents/nodes.py::planner_node()`
+- **CP-SAT solver**: `optimizer/mitigation_solver.py` (constants: `COST_SCALE`, `DELAY_SCALE`)
+- **Brute-force validation**: `tests/test_optimizer_bruteforce.py`

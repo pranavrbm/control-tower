@@ -22,7 +22,6 @@ from langgraph.checkpoint.memory import MemorySaver
 from agents.graph import build_control_tower_graph
 from optimizer.assumptions import (
     SLA_PENALTY_RATE_PER_DAY,
-    estimate_mitigation_cost,
     get_expected_delay_days_if_late,
     load_expected_delay_by_mode,
 )
@@ -30,6 +29,7 @@ from optimizer.mitigation_solver import (
     _SingleOrderParams,
     optimize_single_order,
 )
+from optimizer.options import OrderContext, build_mitigation_options, estimate_mitigation_cost
 from schemas import (
     MitigationActionType,
     MitigationOption,
@@ -235,69 +235,16 @@ def _get_orders() -> list[dict[str, Any]]:
 
 
 def _create_mitigation_options(order: dict[str, Any]) -> list[MitigationOption]:
-    """Create standard mitigation options for an order using centralized assumptions."""
-    order_value = order["sales"]
-
-    options = []
-
-    # Use centralized cost model for all action types
-    for action_type in (
-        MitigationActionType.EXPEDITE_SHIPPING,
-        MitigationActionType.ALTERNATE_SUPPLIER,
-        MitigationActionType.ALTERNATE_ROUTE,
-    ):
-        estimate = estimate_mitigation_cost(
-            action_type=action_type,
-            order_value_usd=order_value,
-        )
-
-        options.append(
-            MitigationOption(
-                action_type=action_type,
-                description=_get_action_description(action_type, order),
-                estimated_cost_usd=estimate["cost_delta_usd"],
-                estimated_delay_reduction_days=estimate["expected_delay_reduction_days"],
-                confidence=estimate["confidence"],
-                affected_orders=[order["order_id"]],
-                required_approvals=_get_required_approvals(action_type),
-                implementation_lead_time_days=_get_lead_time(action_type),
-            )
-        )
-
-    return options
-
-
-def _get_action_description(action_type: MitigationActionType, order: dict[str, Any]) -> str:
-    """Generate human-readable description for an action type."""
-    if action_type == MitigationActionType.EXPEDITE_SHIPPING:
-        return f"Expedite shipping from {order['region']} (upgrade to Express)"
-    if action_type == MitigationActionType.ALTERNATE_SUPPLIER:
-        return f"Switch to alternate supplier in {order['region']} for {order['category']}"
-    if action_type == MitigationActionType.ALTERNATE_ROUTE:
-        return f"Reroute shipment via alternate hub from {order['region']}"
-    return f"{action_type.value} from {order['region']}"
-
-
-def _get_required_approvals(action_type: MitigationActionType) -> list[str]:
-    """Get required approvals for an action type."""
-    if action_type == MitigationActionType.EXPEDITE_SHIPPING:
-        return ["Logistics Manager"]
-    if action_type == MitigationActionType.ALTERNATE_SUPPLIER:
-        return ["Procurement", "Quality"]
-    if action_type == MitigationActionType.ALTERNATE_ROUTE:
-        return ["Logistics Manager"]
-    return ["Logistics Manager"]
-
-
-def _get_lead_time(action_type: MitigationActionType) -> float:
-    """Get implementation lead time in days for an action type."""
-    if action_type == MitigationActionType.EXPEDITE_SHIPPING:
-        return 1.0
-    if action_type == MitigationActionType.ALTERNATE_SUPPLIER:
-        return 2.0
-    if action_type == MitigationActionType.ALTERNATE_ROUTE:
-        return 1.0
-    return 1.0
+    """Create standard mitigation options for an order using centralized option builder."""
+    ctx = OrderContext(
+        order_id=order["order_id"],
+        order_value_usd=order["sales"],
+        shipping_mode=order.get("shipping_mode", "Standard"),
+        region=order.get("region", "Unknown"),
+        category=order.get("category", "Unknown"),
+        quantity=order.get("quantity", 1),
+    )
+    return build_mitigation_options(ctx)
 
 
 def _evaluate_no_mitigation(orders: list[dict[str, Any]]) -> dict[str, Any]:
@@ -346,9 +293,17 @@ def _evaluate_always_expedite(orders: list[dict[str, Any]]) -> dict[str, Any]:
 
         if late_prob >= HIGH_RISK_THRESHOLD:
             # Always expedite - use centralized cost model
-            estimate = estimate_mitigation_cost(
-                action_type=MitigationActionType.EXPEDITE_SHIPPING,
+            ctx = OrderContext(
+                order_id=order["order_id"],
                 order_value_usd=order_value,
+                shipping_mode=order.get("shipping_mode", "Standard"),
+                region=order.get("region", "Unknown"),
+                category=order.get("category", "Unknown"),
+                quantity=order.get("quantity", 1),
+            )
+            estimate = estimate_mitigation_cost(
+                ctx=ctx,
+                action_type=MitigationActionType.EXPEDITE_SHIPPING,
             )
             expedite_cost = estimate["cost_delta_usd"]
             expedite_reduction = estimate["expected_delay_reduction_days"]

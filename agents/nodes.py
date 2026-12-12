@@ -19,7 +19,6 @@ from pydantic import BaseModel
 from agents.state import ControlTowerState
 from core.llm import FakeLLM, complete_json
 from mcp_servers.supply_chain_server import (
-    estimate_mitigation_cost,
     get_alternate_suppliers,
     get_order_details,
 )
@@ -30,6 +29,7 @@ from optimizer.assumptions import (
     load_expected_delay_by_mode,
 )
 from optimizer.mitigation_solver import _SingleOrderParams, optimize_single_order
+from optimizer.options import OrderContext, build_mitigation_options
 from rag.retrieve import search_news
 from schemas import (
     AgentTrace,
@@ -412,65 +412,21 @@ async def planner_node(state: ControlTowerState) -> ControlTowerState:  # noqa: 
         # Query alternate suppliers
         alternate_suppliers = get_alternate_suppliers(region=region, category=category, limit=5)
 
-        # Estimate costs for three action types
-        mitigation_options: list[MitigationOption] = []
+        # Get top supplier ID if available
+        top_supplier_id = alternate_suppliers[0]["supplier_id"] if alternate_suppliers else None
 
-        # 1. Expedite shipping
-        expedite_estimate = estimate_mitigation_cost(
-            order_id=order_id,
-            action_type="expedite_shipping",
-        )
-        mitigation_options.append(
-            MitigationOption(
-                action_type=MitigationActionType.EXPEDITE_SHIPPING,
-                description=f"Expedite shipping from {region} (upgrade to {expedite_estimate['details'].get('target_shipping_mode', 'Express')})",
-                estimated_cost_usd=expedite_estimate["cost_delta_usd"],
-                estimated_delay_reduction_days=expedite_estimate["expected_delay_reduction_days"],
-                confidence=expedite_estimate["confidence"],
-                affected_orders=[str(order_id)],
-                required_approvals=["Logistics Manager"],
-                implementation_lead_time_days=1.0,
-            )
+        # Build order context for centralized option generation
+        ctx = OrderContext(
+            order_id=str(order_id),
+            order_value_usd=order_value,
+            shipping_mode=order_details.get("shipping_mode", "Standard"),
+            region=region,
+            category=category,
+            quantity=quantity,
         )
 
-        # 2. Alternate supplier (if suppliers available)
-        if alternate_suppliers:
-            top_supplier = alternate_suppliers[0]
-            supplier_estimate = estimate_mitigation_cost(
-                order_id=order_id,
-                action_type="alternate_supplier",
-                supplier_id=top_supplier["supplier_id"],
-            )
-            mitigation_options.append(
-                MitigationOption(
-                    action_type=MitigationActionType.ALTERNATE_SUPPLIER,
-                    description=f"Switch to alternate supplier {top_supplier['supplier_name']} ({top_supplier['country']}) for {category}",
-                    estimated_cost_usd=supplier_estimate["cost_delta_usd"],
-                    estimated_delay_reduction_days=supplier_estimate["expected_delay_reduction_days"],
-                    confidence=supplier_estimate["confidence"],
-                    affected_orders=[str(order_id)],
-                    required_approvals=["Procurement", "Quality"],
-                    implementation_lead_time_days=2.0,
-                )
-            )
-
-        # 3. Alternate route
-        route_estimate = estimate_mitigation_cost(
-            order_id=order_id,
-            action_type="alternate_route",
-        )
-        mitigation_options.append(
-            MitigationOption(
-                action_type=MitigationActionType.ALTERNATE_ROUTE,
-                description=f"Reroute shipment via alternate hub from {region}",
-                estimated_cost_usd=route_estimate["cost_delta_usd"],
-                estimated_delay_reduction_days=route_estimate["expected_delay_reduction_days"],
-                confidence=route_estimate["confidence"],
-                affected_orders=[str(order_id)],
-                required_approvals=["Logistics Manager"],
-                implementation_lead_time_days=1.0,
-            )
-        )
+        # Use single source of truth for all mitigation options
+        mitigation_options = build_mitigation_options(ctx, supplier_id=top_supplier_id)
 
         # Estimate base delay days using centralized delay stats (expected delay if late)
         shipping_mode = order_details.get("shipping_mode", "Standard")

@@ -26,20 +26,11 @@ from mcp_servers.suppliers import (
     query_alternate_suppliers,
 )
 from ml.predict import predict_risk
-from optimizer.assumptions import (
-    ALTERNATE_ROUTE_FIXED_FEE_USD,
-    ALTERNATE_ROUTE_VARIABLE_RATE,
-    ALTERNATE_SUPPLIER_FIXED_FEE_USD,
-    ALTERNATE_SUPPLIER_VARIABLE_RATE,
-    EXPEDITE_FIXED_FEE_USD,
-    EXPEDITE_VARIABLE_RATE,
-    INVENTORY_REALLOCATION_FIXED_FEE_USD,
-    INVENTORY_REALLOCATION_VARIABLE_RATE,
-    get_expected_delay_days_if_late,
-    load_expected_delay_by_mode,
+from optimizer.options import (
+    OrderContext,
 )
-from optimizer.assumptions import (
-    estimate_mitigation_cost as estimate_mitigation_cost_assumptions,
+from optimizer.options import (
+    estimate_mitigation_cost as estimate_mitigation_cost_options,
 )
 from rag.retrieve import search_news
 from schemas import MitigationActionType, NewsEvent, RiskResult
@@ -244,9 +235,6 @@ def get_alternate_suppliers(region: str, category: str | None = None, limit: int
 # Tool 5: estimate_mitigation_cost
 # ============================================================================
 
-# Load delay stats once at module level
-_DELAY_STATS = load_expected_delay_by_mode()
-
 
 @mcp.tool()
 def estimate_mitigation_cost(
@@ -256,11 +244,11 @@ def estimate_mitigation_cost(
 ) -> dict[str, Any]:
     """Calculate deterministic cost estimate for a mitigation action.
 
-    Uses centralized cost-model assumptions from optimizer.assumptions.
+    Uses centralized cost-model assumptions from optimizer.options.
 
     Supports action types:
     - expedite_shipping: Upgrade shipping mode (fixed fee + variable rate * order value)
-    - alternate_supplier: Switch to alternate supplier (fixed fee + variable rate * order value)
+    - alternate_supplier: Switch to proxy vendor (USAID SCMS) with delay reduction based on relative late-rate improvement
     - alternate_route: Reroute shipment (fixed fee + variable rate * order value)
     - inventory_reallocation: Reallocate from safety stock (fixed fee only)
 
@@ -283,6 +271,7 @@ def estimate_mitigation_cost(
     order_value = order_details.get("sales", 1000.0)
     shipping_mode = order_details.get("shipping_mode", "Standard")
     region = order_details.get("region", "Unknown")
+    category = order_details.get("category", "Unknown")
 
     # Parse action type enum
     try:
@@ -293,91 +282,37 @@ def estimate_mitigation_cost(
             f"Supported: {[a.value for a in MitigationActionType]}"
         ) from err
 
-    # Get base estimate from centralized assumptions
-    base_estimate = estimate_mitigation_cost_assumptions(
-        action_type=action_enum,
+    # Build order context and use centralized option builder
+    ctx = OrderContext(
+        order_id=str(order_id),
         order_value_usd=order_value,
+        shipping_mode=shipping_mode,
+        region=region,
+        category=category,
+        quantity=order_details.get("quantity", 1),
     )
 
-    cost_delta = base_estimate["cost_delta_usd"]
-    delay_reduction = base_estimate["expected_delay_reduction_days"]
-    confidence = base_estimate["confidence"]
+    # Use the single source of truth for cost estimation
+    result = estimate_mitigation_cost_options(
+        ctx=ctx,
+        action_type=action_enum,
+        supplier_id=supplier_id,
+        supplier_lookup_fn=get_supplier_by_id,
+    )
 
-    # Build details based on action type
-    if action_enum == MitigationActionType.EXPEDITE_SHIPPING:
-        # Determine target mode for details
-        mode_hierarchy = ["Standard", "Express", "Overnight", "Standard Class", "Express Class", "First Class", "Second Class"]
-        try:
-            current_idx = mode_hierarchy.index(shipping_mode)
-            target_idx = min(current_idx + 1, len(mode_hierarchy) - 1)
-            target_mode = mode_hierarchy[target_idx]
-        except ValueError:
-            target_mode = "Express"
-
-        details = {
-            "current_shipping_mode": shipping_mode,
-            "target_shipping_mode": target_mode,
-            "order_value_usd": order_value,
-            "fixed_fee_usd": EXPEDITE_FIXED_FEE_USD,
-            "variable_rate": EXPEDITE_VARIABLE_RATE,
-        }
-
-    elif action_enum == MitigationActionType.ALTERNATE_SUPPLIER:
-        details = {
-            "order_value_usd": order_value,
-            "fixed_fee_usd": ALTERNATE_SUPPLIER_FIXED_FEE_USD,
-            "variable_rate": ALTERNATE_SUPPLIER_VARIABLE_RATE,
-        }
-        # Add supplier-specific details if supplier_id provided
-        if supplier_id:
-            supplier = get_supplier_by_id(supplier_id)
-            if supplier:
-                details.update({
-                    "supplier_id": supplier_id,
-                    "supplier_name": supplier["supplier_name"],
-                    "supplier_region": supplier["region"],
-                    "supplier_category": supplier["category"],
-                    "supplier_on_time_rate": supplier["on_time_rate"],
-                    "supplier_avg_lead_time_days": supplier["avg_lead_time_days"],
-                    "supplier_cost_multiplier": supplier["unit_cost_multiplier"],
-                })
-
-    elif action_enum == MitigationActionType.ALTERNATE_ROUTE:
-        details = {
-            "current_region": region,
-            "order_value_usd": order_value,
-            "fixed_fee_usd": ALTERNATE_ROUTE_FIXED_FEE_USD,
-            "variable_rate": ALTERNATE_ROUTE_VARIABLE_RATE,
-        }
-
-    elif action_enum == MitigationActionType.INVENTORY_REALLOCATION:
-        details = {
-            "order_value_usd": order_value,
-            "fixed_fee_usd": INVENTORY_REALLOCATION_FIXED_FEE_USD,
-            "variable_rate": INVENTORY_REALLOCATION_VARIABLE_RATE,
-        }
-
-    else:
-        # Should not reach here due to enum validation
-        details = {"order_value_usd": order_value}
-
-    # Add common fields
-    details["shipping_mode"] = shipping_mode
-    details["region"] = region
-    details["expected_delay_days_if_late"] = get_expected_delay_days_if_late(shipping_mode, _DELAY_STATS)
-
-    result = {
+    # Convert to MCP tool response format
+    response = {
         "order_id": str(order_id),
         "action_type": action_type,
-        "cost_delta_usd": round(cost_delta, 2),
-        "expected_delay_reduction_days": round(delay_reduction, 1),
-        "confidence": round(confidence, 2),
-        "details": details,
+        "cost_delta_usd": result["cost_delta_usd"],
+        "expected_delay_reduction_days": result["expected_delay_reduction_days"],
+        "confidence": result["confidence"],
+        "details": result["details"],
         "estimated_at": datetime.now(UTC).isoformat(),
     }
 
-    log.info("Mitigation cost estimate: %s", result)
-    return result
+    log.info("Mitigation cost estimate: %s", response)
+    return response
 
 
 # ============================================================================

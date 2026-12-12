@@ -309,6 +309,7 @@ def _generate_realistic_suppliers() -> pd.DataFrame:
                 "country": country,
                 "category": category,
                 "on_time_rate": round(on_time_rate, 3),
+                "late_rate": round(1.0 - on_time_rate, 3),
                 "avg_lead_time_days": avg_lead_time,
                 "unit_cost_multiplier": round(unit_cost_mult, 3),
                 "capacity_score": round(capacity_score, 3),
@@ -560,6 +561,9 @@ def _apply_fallbacks_and_validate(vendor_metrics: pd.DataFrame) -> pd.DataFrame:
         global_on_time_median = 0.85  # reasonable default
     vendor_metrics["on_time_rate"] = vendor_metrics["on_time_rate"].fillna(global_on_time_median).clip(0.0, 1.0)
 
+    # Late rate: computed from on_time_rate
+    vendor_metrics["late_rate"] = 1.0 - vendor_metrics["on_time_rate"]
+
     # Lead time: fallback to global median, clamped to >=1 integer days
     global_lead_median = vendor_metrics["avg_lead_time_days"].median()
     if pd.isna(global_lead_median):
@@ -576,7 +580,7 @@ def _apply_fallbacks_and_validate(vendor_metrics: pd.DataFrame) -> pd.DataFrame:
     # 11. Select and order output columns to match expected schema
     output_cols = [
         "supplier_id", "supplier_name", "region", "country", "category",
-        "on_time_rate", "avg_lead_time_days", "unit_cost_multiplier", "capacity_score"
+        "on_time_rate", "late_rate", "avg_lead_time_days", "unit_cost_multiplier", "capacity_score"
     ]
 
     # Ensure zero NaNs
@@ -593,12 +597,19 @@ def build_supplier_table(force_regenerate: bool = False) -> pd.DataFrame:
         force_regenerate: If True, regenerate even if parquet exists.
 
     Returns:
-        DataFrame with supplier reliability data.
+        DataFrame with supplier reliability data including late_rate column.
     """
     # Check if parquet exists and we're not forcing regeneration
     if SUPPLIERS_PARQUET_PATH.exists() and not force_regenerate:
         log.info("Loading existing supplier table from %s", SUPPLIERS_PARQUET_PATH)
-        return pd.read_parquet(SUPPLIERS_PARQUET_PATH)
+        df = pd.read_parquet(SUPPLIERS_PARQUET_PATH)
+        # Ensure late_rate column exists (computed from on_time_rate)
+        if "late_rate" not in df.columns:
+            df["late_rate"] = 1.0 - df["on_time_rate"]
+            # Save back with the new column
+            df.to_parquet(SUPPLIERS_PARQUET_PATH, index=False)
+            log.info("Added late_rate column to supplier table")
+        return df
 
     # Try to load USAID SCMS data first
     usaid_df = _load_usaid_scms_data()
@@ -610,6 +621,10 @@ def build_supplier_table(force_regenerate: bool = False) -> pd.DataFrame:
         # Generate deterministic synthetic data
         supplier_df = _generate_realistic_suppliers()
         log.info("Using generated synthetic supplier data")
+
+    # Ensure late_rate column exists
+    if "late_rate" not in supplier_df.columns:
+        supplier_df["late_rate"] = 1.0 - supplier_df["on_time_rate"]
 
     # Ensure output directory exists
     SUPPLIERS_PARQUET_PATH.parent.mkdir(parents=True, exist_ok=True)

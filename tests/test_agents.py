@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import patch
 from uuid import UUID, uuid4
@@ -152,24 +152,59 @@ def _setup_planner_mocks(
     mocks: tuple[Any, Any, Any],
     *,
     suppliers: list[dict[str, Any]] | None = None,
-    estimates: list[dict[str, Any]] | None = None,
+    options: list[MitigationOption] | None = None,
     opt_result: OptimizationResult | None = None,
 ) -> None:
     """Set up planner node mocks."""
-    mock_suppliers, mock_estimate, mock_optimize = mocks
+    mock_suppliers, mock_build_options, mock_optimize = mocks
     mock_suppliers.return_value = suppliers or []
-    if estimates:
-        mock_estimate.side_effect = estimates
+    if options:
+        mock_build_options.return_value = options
     if opt_result:
         mock_optimize.return_value = opt_result
 
 
-def _create_default_estimates() -> list[dict[str, Any]]:
-    """Create default mitigation cost estimates."""
+def _create_default_options() -> list[MitigationOption]:
+    """Create default mitigation options."""
+    from datetime import UTC, datetime, timedelta
+    from uuid import uuid4
     return [
-        {"cost_delta_usd": 7500.0, "expected_delay_reduction_days": 3.0, "confidence": 0.85, "details": {"target_shipping_mode": "Express"}},
-        {"cost_delta_usd": 5000.0, "expected_delay_reduction_days": 4.0, "confidence": 0.8, "details": {"supplier_id": "SUP-EAS-001"}},
-        {"cost_delta_usd": 6000.0, "expected_delay_reduction_days": 5.0, "confidence": 0.75, "details": {}},
+        MitigationOption(
+            action_id=uuid4(),
+            action_type=MitigationActionType.EXPEDITE_SHIPPING,
+            description="Expedite shipping from East Asia (upgrade to Express)",
+            estimated_cost_usd=7500.0,
+            estimated_delay_reduction_days=3.0,
+            confidence=0.85,
+            affected_orders=["0"],
+            required_approvals=["Logistics Manager"],
+            implementation_lead_time_days=1.0,
+            valid_until=datetime.now(UTC) + timedelta(days=7),
+        ),
+        MitigationOption(
+            action_id=uuid4(),
+            action_type=MitigationActionType.ALTERNATE_SUPPLIER,
+            description="Switch to proxy vendor (USAID SCMS) Taiwan Semi Co (Taiwan) for Semiconductors",
+            estimated_cost_usd=5000.0,
+            estimated_delay_reduction_days=4.0,
+            confidence=0.8,
+            affected_orders=["0"],
+            required_approvals=["Procurement", "Quality"],
+            implementation_lead_time_days=2.0,
+            valid_until=datetime.now(UTC) + timedelta(days=7),
+        ),
+        MitigationOption(
+            action_id=uuid4(),
+            action_type=MitigationActionType.ALTERNATE_ROUTE,
+            description="Reroute shipment via alternate hub from East Asia",
+            estimated_cost_usd=6000.0,
+            estimated_delay_reduction_days=5.0,
+            confidence=0.75,
+            affected_orders=["0"],
+            required_approvals=["Logistics Manager"],
+            implementation_lead_time_days=1.0,
+            valid_until=datetime.now(UTC) + timedelta(days=7),
+        ),
     ]
 
 
@@ -483,13 +518,13 @@ class TestPlannerNode:
         high_risk_state["root_cause_summary"] = "Port congestion in Shanghai affecting shipments."
 
         with patch("agents.nodes.get_alternate_suppliers") as mock_suppliers, \
-             patch("agents.nodes.estimate_mitigation_cost") as mock_estimate, \
+             patch("agents.nodes.build_mitigation_options") as mock_build_options, \
              patch("agents.nodes.optimize_single_order") as mock_optimize:
 
             _setup_planner_mocks(
-                (mock_suppliers, mock_estimate, mock_optimize),
+                (mock_suppliers, mock_build_options, mock_optimize),
                 suppliers=_create_default_supplier(),
-                estimates=_create_default_estimates(),
+                options=_create_default_options(),
                 opt_result=_create_default_optimization_result(),
             )
 
@@ -731,7 +766,7 @@ class TestGraphIntegration:
              patch("agents.nodes.search_news") as mock_search, \
              patch("agents.nodes.complete_json") as mock_complete, \
              patch("agents.nodes.get_alternate_suppliers") as mock_suppliers, \
-             patch("agents.nodes.estimate_mitigation_cost") as mock_estimate, \
+             patch("agents.nodes.build_mitigation_options") as mock_build_options, \
              patch("agents.nodes.optimize_single_order") as mock_optimize:
 
             mock_get_details.return_value = high_risk_state["order_details"]
@@ -739,7 +774,7 @@ class TestGraphIntegration:
             mock_search.return_value = [_create_default_news_event()]
             mock_complete.return_value = RootCauseSummary(summary="Port congestion causing delays.")
             mock_suppliers.return_value = _create_default_supplier()
-            mock_estimate.side_effect = _create_default_estimates()
+            mock_build_options.return_value = _create_default_options()
             mock_optimize.return_value = _create_default_optimization_result()
 
             config = {"configurable": {"thread_id": "test-high-risk-pause"}}
@@ -766,7 +801,7 @@ class TestGraphIntegration:
              patch("agents.nodes.search_news") as mock_search, \
              patch("agents.nodes.complete_json") as mock_complete, \
              patch("agents.nodes.get_alternate_suppliers") as mock_suppliers, \
-             patch("agents.nodes.estimate_mitigation_cost") as mock_estimate, \
+             patch("agents.nodes.build_mitigation_options") as mock_build_options, \
              patch("agents.nodes.optimize_single_order") as mock_optimize:
 
             mock_get_details.return_value = high_risk_state["order_details"]
@@ -774,7 +809,7 @@ class TestGraphIntegration:
             mock_search.return_value = [_create_default_news_event()]
             mock_complete.return_value = RootCauseSummary(summary="Port congestion causing delays.")
             mock_suppliers.return_value = _create_default_supplier()
-            mock_estimate.side_effect = _create_default_estimates()
+            mock_build_options.return_value = _create_default_options()
             mock_optimize.return_value = _create_default_optimization_result()
 
             config = {"configurable": {"thread_id": "test-resume-approve"}}
@@ -786,7 +821,7 @@ class TestGraphIntegration:
              patch("agents.nodes.search_news") as mock_search2, \
              patch("agents.nodes.complete_json") as mock_complete2, \
              patch("agents.nodes.get_alternate_suppliers") as mock_suppliers2, \
-             patch("agents.nodes.estimate_mitigation_cost") as mock_estimate2, \
+             patch("agents.nodes.build_mitigation_options") as mock_build_options2, \
              patch("agents.nodes.optimize_single_order") as mock_optimize2:
 
             mock_get_details2.return_value = high_risk_state["order_details"]
@@ -794,7 +829,7 @@ class TestGraphIntegration:
             mock_search2.return_value = [_create_default_news_event()]
             mock_complete2.return_value = RootCauseSummary(summary="Port congestion causing delays.")
             mock_suppliers2.return_value = _create_default_supplier()
-            mock_estimate2.side_effect = _create_default_estimates()
+            mock_build_options2.return_value = _create_default_options()
             mock_optimize2.return_value = _create_default_optimization_result()
 
             plan_id = uuid4()
@@ -821,7 +856,7 @@ class TestGraphIntegration:
              patch("agents.nodes.search_news") as mock_search, \
              patch("agents.nodes.complete_json") as mock_complete, \
              patch("agents.nodes.get_alternate_suppliers") as mock_suppliers, \
-             patch("agents.nodes.estimate_mitigation_cost") as mock_estimate, \
+             patch("agents.nodes.build_mitigation_options") as mock_build_options, \
              patch("agents.nodes.optimize_single_order") as mock_optimize:
 
             mock_get_details.return_value = high_risk_state["order_details"]
@@ -829,7 +864,7 @@ class TestGraphIntegration:
             mock_search.return_value = [_create_default_news_event()]
             mock_complete.return_value = RootCauseSummary(summary="Port congestion causing delays.")
             mock_suppliers.return_value = _create_default_supplier()
-            mock_estimate.side_effect = _create_default_estimates()
+            mock_build_options.return_value = _create_default_options()
             mock_optimize.return_value = _create_default_optimization_result()
 
             config = {"configurable": {"thread_id": "test-resume-reject"}}
@@ -841,7 +876,7 @@ class TestGraphIntegration:
              patch("agents.nodes.search_news") as mock_search2, \
              patch("agents.nodes.complete_json") as mock_complete2, \
              patch("agents.nodes.get_alternate_suppliers") as mock_suppliers2, \
-             patch("agents.nodes.estimate_mitigation_cost") as mock_estimate2, \
+             patch("agents.nodes.build_mitigation_options") as mock_build_options2, \
              patch("agents.nodes.optimize_single_order") as mock_optimize2:
 
             mock_get_details2.return_value = high_risk_state["order_details"]
@@ -849,7 +884,7 @@ class TestGraphIntegration:
             mock_search2.return_value = [_create_default_news_event()]
             mock_complete2.return_value = RootCauseSummary(summary="Port congestion causing delays.")
             mock_suppliers2.return_value = _create_default_supplier()
-            mock_estimate2.side_effect = _create_default_estimates()
+            mock_build_options2.return_value = _create_default_options()
             mock_optimize2.return_value = _create_default_optimization_result()
 
             plan_id = uuid4()
@@ -878,7 +913,7 @@ class TestGraphIntegration:
              patch("agents.nodes.search_news") as mock_search, \
              patch("agents.nodes.complete_json") as mock_complete, \
              patch("agents.nodes.get_alternate_suppliers") as mock_suppliers, \
-             patch("agents.nodes.estimate_mitigation_cost") as mock_estimate, \
+             patch("agents.nodes.build_mitigation_options") as mock_build_options, \
              patch("agents.nodes.optimize_single_order") as mock_optimize:
 
             mock_get_details.return_value = high_risk_state["order_details"]
@@ -886,7 +921,7 @@ class TestGraphIntegration:
             mock_search.return_value = [_create_default_news_event()]
             mock_complete.return_value = RootCauseSummary(summary="Port congestion causing delays.")
             mock_suppliers.return_value = _create_default_supplier()
-            mock_estimate.side_effect = _create_default_estimates()
+            mock_build_options.return_value = _create_default_options()
             mock_optimize.return_value = _create_default_optimization_result()
 
             config = {"configurable": {"thread_id": "test-resume-changes-1"}}
@@ -898,7 +933,7 @@ class TestGraphIntegration:
              patch("agents.nodes.search_news") as mock_search2, \
              patch("agents.nodes.complete_json") as mock_complete2, \
              patch("agents.nodes.get_alternate_suppliers") as mock_suppliers2, \
-             patch("agents.nodes.estimate_mitigation_cost") as mock_estimate2, \
+             patch("agents.nodes.build_mitigation_options") as mock_build_options2, \
              patch("agents.nodes.optimize_single_order") as mock_optimize2:
 
             mock_get_details2.return_value = high_risk_state["order_details"]
@@ -906,7 +941,7 @@ class TestGraphIntegration:
             mock_search2.return_value = [_create_default_news_event()]
             mock_complete2.return_value = RootCauseSummary(summary="Port congestion causing delays.")
             mock_suppliers2.return_value = _create_default_supplier()
-            mock_estimate2.side_effect = _create_default_estimates()
+            mock_build_options2.return_value = _create_default_options()
             mock_optimize2.return_value = _create_default_optimization_result()
 
             plan_id = uuid4()
@@ -933,7 +968,7 @@ class TestGraphIntegration:
              patch("agents.nodes.search_news") as mock_search, \
              patch("agents.nodes.complete_json") as mock_complete, \
              patch("agents.nodes.get_alternate_suppliers") as mock_suppliers, \
-             patch("agents.nodes.estimate_mitigation_cost") as mock_estimate, \
+             patch("agents.nodes.build_mitigation_options") as mock_build_options, \
              patch("agents.nodes.optimize_single_order") as mock_optimize:
 
             mock_get_details.return_value = high_risk_state["order_details"]
@@ -941,7 +976,7 @@ class TestGraphIntegration:
             mock_search.return_value = [_create_default_news_event()]
             mock_complete.return_value = RootCauseSummary(summary="Port congestion causing delays.")
             mock_suppliers.return_value = _create_default_supplier()
-            mock_estimate.side_effect = _create_default_estimates()
+            mock_build_options.return_value = _create_default_options()
             mock_optimize.return_value = _create_default_optimization_result()
 
             config = {"configurable": {"thread_id": "test-resume-changes-2"}}
@@ -953,7 +988,7 @@ class TestGraphIntegration:
              patch("agents.nodes.search_news") as mock_search2, \
              patch("agents.nodes.complete_json") as mock_complete2, \
              patch("agents.nodes.get_alternate_suppliers") as mock_suppliers2, \
-             patch("agents.nodes.estimate_mitigation_cost") as mock_estimate2, \
+             patch("agents.nodes.build_mitigation_options") as mock_build_options2, \
              patch("agents.nodes.optimize_single_order") as mock_optimize2:
 
             mock_get_details2.return_value = high_risk_state["order_details"]
@@ -961,7 +996,7 @@ class TestGraphIntegration:
             mock_search2.return_value = [_create_default_news_event()]
             mock_complete2.return_value = RootCauseSummary(summary="Port congestion causing delays.")
             mock_suppliers2.return_value = _create_default_supplier()
-            mock_estimate2.side_effect = _create_default_estimates()
+            mock_build_options2.return_value = _create_default_options()
             mock_optimize2.return_value = _create_default_optimization_result()
 
             plan_id = uuid4()
@@ -982,7 +1017,7 @@ class TestGraphIntegration:
              patch("agents.nodes.search_news") as mock_search3, \
              patch("agents.nodes.complete_json") as mock_complete3, \
              patch("agents.nodes.get_alternate_suppliers") as mock_suppliers3, \
-             patch("agents.nodes.estimate_mitigation_cost") as mock_estimate3, \
+             patch("agents.nodes.build_mitigation_options") as mock_build_options3, \
              patch("agents.nodes.optimize_single_order") as mock_optimize3:
 
             mock_get_details3.return_value = high_risk_state["order_details"]
@@ -990,7 +1025,7 @@ class TestGraphIntegration:
             mock_search3.return_value = [_create_default_news_event()]
             mock_complete3.return_value = RootCauseSummary(summary="Port congestion causing delays.")
             mock_suppliers3.return_value = _create_default_supplier()
-            mock_estimate3.side_effect = _create_default_estimates()
+            mock_build_options3.return_value = _create_default_options()
             mock_optimize3.return_value = _create_default_optimization_result()
 
             decision2 = _create_approval_decision(uuid4(), "request_changes")
@@ -1159,7 +1194,7 @@ class TestRunWorkflow:
              patch("agents.nodes.search_news") as mock_search, \
              patch("agents.nodes.complete_json") as mock_complete, \
              patch("agents.nodes.get_alternate_suppliers") as mock_suppliers, \
-             patch("agents.nodes.estimate_mitigation_cost") as mock_estimate, \
+             patch("agents.nodes.build_mitigation_options") as mock_build_options, \
              patch("agents.nodes.optimize_single_order") as mock_optimize:
 
             mock_get_details.return_value = {
@@ -1186,10 +1221,31 @@ class TestRunWorkflow:
                 "on_time_rate": 0.9, "avg_lead_time_days": 10,
                 "unit_cost_multiplier": 1.0, "capacity_score": 0.9, "composite_score": 0.9
             }]
-            mock_estimate.side_effect = [
-                {"cost_delta_usd": 1000.0, "expected_delay_reduction_days": 2.0, "confidence": 0.9, "details": {}},
-                {"cost_delta_usd": 2000.0, "expected_delay_reduction_days": 3.0, "confidence": 0.8, "details": {}},
-                {"cost_delta_usd": 1500.0, "expected_delay_reduction_days": 2.5, "confidence": 0.85, "details": {}},
+            mock_build_options.return_value = [
+                MitigationOption(
+                    action_id=uuid4(),
+                    action_type=MitigationActionType.EXPEDITE_SHIPPING,
+                    description="Expedite shipping from East Asia (upgrade to Express)",
+                    estimated_cost_usd=1000.0, estimated_delay_reduction_days=2.0, confidence=0.9,
+                    affected_orders=["0"], required_approvals=["Logistics Manager"],
+                    implementation_lead_time_days=1.0, valid_until=datetime.now(UTC) + timedelta(days=7)
+                ),
+                MitigationOption(
+                    action_id=uuid4(),
+                    action_type=MitigationActionType.ALTERNATE_SUPPLIER,
+                    description="Switch to proxy vendor (USAID SCMS) Test (Taiwan) for Semiconductors",
+                    estimated_cost_usd=2000.0, estimated_delay_reduction_days=3.0, confidence=0.8,
+                    affected_orders=["0"], required_approvals=["Procurement", "Quality"],
+                    implementation_lead_time_days=2.0, valid_until=datetime.now(UTC) + timedelta(days=7)
+                ),
+                MitigationOption(
+                    action_id=uuid4(),
+                    action_type=MitigationActionType.ALTERNATE_ROUTE,
+                    description="Reroute shipment via alternate hub from East Asia",
+                    estimated_cost_usd=1500.0, estimated_delay_reduction_days=2.5, confidence=0.85,
+                    affected_orders=["0"], required_approvals=["Logistics Manager"],
+                    implementation_lead_time_days=1.0, valid_until=datetime.now(UTC) + timedelta(days=7)
+                ),
             ]
             mock_option = MitigationOption(
                 action_type=MitigationActionType.EXPEDITE_SHIPPING,
@@ -1295,13 +1351,34 @@ class TestTraceAggregation:
 
             # Run planner
             with patch("agents.nodes.get_alternate_suppliers", return_value=[]), \
-                 patch("agents.nodes.estimate_mitigation_cost") as mock_estimate, \
+                 patch("agents.nodes.build_mitigation_options") as mock_build_options, \
                  patch("agents.nodes.optimize_single_order") as mock_optimize:
 
-                mock_estimate.side_effect = [
-                    {"cost_delta_usd": 1000.0, "expected_delay_reduction_days": 2.0, "confidence": 0.9, "details": {}},
-                    {"cost_delta_usd": 2000.0, "expected_delay_reduction_days": 3.0, "confidence": 0.8, "details": {}},
-                    {"cost_delta_usd": 1500.0, "expected_delay_reduction_days": 2.5, "confidence": 0.85, "details": {}},
+                mock_build_options.return_value = [
+                    MitigationOption(
+                        action_id=uuid4(),
+                        action_type=MitigationActionType.EXPEDITE_SHIPPING,
+                        description="Expedite shipping from East Asia (upgrade to Express)",
+                        estimated_cost_usd=1000.0, estimated_delay_reduction_days=2.0, confidence=0.9,
+                        affected_orders=["0"], required_approvals=["Logistics Manager"],
+                        implementation_lead_time_days=1.0, valid_until=datetime.now(UTC) + timedelta(days=7)
+                    ),
+                    MitigationOption(
+                        action_id=uuid4(),
+                        action_type=MitigationActionType.ALTERNATE_SUPPLIER,
+                        description="Switch to proxy vendor (USAID SCMS) Test (Taiwan) for Semiconductors",
+                        estimated_cost_usd=2000.0, estimated_delay_reduction_days=3.0, confidence=0.8,
+                        affected_orders=["0"], required_approvals=["Procurement", "Quality"],
+                        implementation_lead_time_days=2.0, valid_until=datetime.now(UTC) + timedelta(days=7)
+                    ),
+                    MitigationOption(
+                        action_id=uuid4(),
+                        action_type=MitigationActionType.ALTERNATE_ROUTE,
+                        description="Reroute shipment via alternate hub from East Asia",
+                        estimated_cost_usd=1500.0, estimated_delay_reduction_days=2.5, confidence=0.85,
+                        affected_orders=["0"], required_approvals=["Logistics Manager"],
+                        implementation_lead_time_days=1.0, valid_until=datetime.now(UTC) + timedelta(days=7)
+                    ),
                 ]
                 mock_option = MitigationOption(
                     action_type=MitigationActionType.EXPEDITE_SHIPPING,

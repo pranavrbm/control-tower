@@ -42,7 +42,7 @@ class TestSupplierGeneration:
         df = _generate_realistic_suppliers()
         expected_columns = {
             "supplier_id", "supplier_name", "region", "country",
-            "category", "on_time_rate", "avg_lead_time_days",
+            "category", "on_time_rate", "late_rate", "avg_lead_time_days",
             "unit_cost_multiplier", "capacity_score"
         }
         assert set(df.columns) == expected_columns
@@ -389,12 +389,13 @@ class TestEstimateMitigationCost:
             "shipping_mode": "Standard",
             "region": "East Asia",
         }
+        # Use on_time_rate better than pool average (~0.966) to get positive delay reduction
         mock_get_supplier.return_value = {
             "supplier_id": "SUP-EAS-001",
             "supplier_name": "Taiwan Semi Co",
             "region": "East Asia",
             "category": "Semiconductors",
-            "on_time_rate": 0.95,
+            "on_time_rate": 0.98,  # Better than pool average
             "avg_lead_time_days": 7,
             "unit_cost_multiplier": 1.1,
             "capacity_score": 0.9,
@@ -403,13 +404,17 @@ class TestEstimateMitigationCost:
         result = estimate_mitigation_cost("123", "alternate_supplier", supplier_id="SUP-EAS-001")
 
         assert result["action_type"] == "alternate_supplier"
-        # New cost model: fixed_fee (1000) + variable_rate (0.15) * order_value
-        assert result["cost_delta_usd"] == 2500.0  # 1000 + 0.15 * 10000
-        # Delay reduction from assumptions (fixed at 7 days)
-        assert result["expected_delay_reduction_days"] == 7.0
+        # New cost model: fixed_fee (1000) + max(0, unit_cost_multiplier - 1) * order_value
+        # unit_cost_multiplier=1.1 -> variable_rate=0.1 -> cost=1000 + 0.1*10000 = 2000
+        assert result["cost_delta_usd"] == 2000.0
+        # Delay reduction based on relative improvement vs pool late rate
+        # vendor late_rate = 0.02, pool late_rate ~0.034 -> improvement > 0
+        assert result["expected_delay_reduction_days"] > 0
         assert result["details"]["supplier_id"] == "SUP-EAS-001"
         assert result["details"]["fixed_fee_usd"] == 1000.0
-        assert result["details"]["variable_rate"] == 0.15
+        assert abs(result["details"]["variable_rate"] - 0.1) < 1e-10  # max(0, 1.1 - 1)
+        assert "supplier_on_time_rate" in result["details"]
+        assert "supplier_cost_multiplier" in result["details"]
 
     @patch("mcp_servers.supply_chain_server.get_order_details")
     def test_estimate_alternate_route(self, mock_get_order: MagicMock) -> None:
@@ -448,14 +453,17 @@ class TestEstimateMitigationCost:
             "region": "East Asia",
         }
 
-        # Should work without supplier_id
+        # Should work without supplier_id - uses best SCMS supplier
         result = estimate_mitigation_cost("123", "alternate_supplier")
 
         assert result["action_type"] == "alternate_supplier"
-        assert result["cost_delta_usd"] == 2500.0  # 1000 + 0.15 * 10000
-        assert result["expected_delay_reduction_days"] == 7.0
-        # Supplier details should not be in details when no supplier_id provided
-        assert "supplier_id" not in result["details"]
+        # Cost = fixed_fee + max(0, unit_cost_multiplier - 1) * order_value
+        # For best SCMS supplier (highest on_time_rate), unit_cost_multiplier may be <= 1
+        assert result["cost_delta_usd"] >= 1000.0  # At least fixed fee
+        assert result["expected_delay_reduction_days"] > 0
+        # Supplier details should be included even when no supplier_id provided (uses best SCMS)
+        assert "supplier_id" in result["details"]
+        assert result["details"]["supplier_id"].startswith("SUP-SCMS")
 
 
 class TestCLIEntrypoint:
@@ -531,7 +539,7 @@ Vendor C,Nigeria,Pharmaceuticals,ARVs,2023-06-10,2023-06-08,2023-06-01,12.0,200
         # Check schema matches expected output
         expected_cols = {
             "supplier_id", "supplier_name", "region", "country", "category",
-            "on_time_rate", "avg_lead_time_days", "unit_cost_multiplier", "capacity_score"
+            "on_time_rate", "late_rate", "avg_lead_time_days", "unit_cost_multiplier", "capacity_score"
         }
         assert set(result.columns) == expected_cols
 
