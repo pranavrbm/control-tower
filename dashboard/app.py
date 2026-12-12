@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import os
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -23,6 +25,42 @@ HTTP_OK = 200
 # ============================================================================
 # Helper Functions (Unit-testable, separated from Streamlit rendering)
 # ============================================================================
+
+
+def compute_value_at_risk(workflow: dict[str, Any]) -> float:
+    """Compute Value at Risk (VaR) for a workflow.
+
+    VaR = calibrated_probability * order_value_usd
+
+    Args:
+        workflow: Workflow summary dictionary with risk_probability and order details.
+
+    Returns:
+        Value at Risk in USD.
+    """
+    risk_prob = workflow.get("risk_probability", 0.0)
+    # Order value may be in the workflow summary or need to be fetched from detail
+    order_value = workflow.get("order_value_usd")
+    if order_value is None:
+        # Try to get from nested detail if available
+        detail = workflow.get("detail", {})
+        order_details = detail.get("order_details", {})
+        order_value = order_details.get("sales", 0.0)
+
+    return risk_prob * (order_value or 0.0)
+
+
+def sort_by_value_at_risk(workflows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Sort workflows by Value at Risk (descending).
+
+    Args:
+        workflows: List of workflow summary dictionaries.
+
+    Returns:
+        New list sorted by VaR descending.
+    """
+    return sorted(workflows, key=compute_value_at_risk, reverse=True)
+
 
 def compute_kpi_metrics(workflows: list[dict[str, Any]]) -> dict[str, Any]:
     """Compute KPI metrics from workflow list.
@@ -43,8 +81,9 @@ def compute_kpi_metrics(workflows: list[dict[str, Any]]) -> dict[str, Any]:
     for w in workflows:
         if w.get("status") == "completed" and w.get("total_cost_usd") is not None:
             total_mitigation_cost += w["total_cost_usd"]
-        # Estimate delay saved from plan if available
-        # In a real implementation, this would come from execution_summary or plan
+
+    # Read backtest summary for net cost avoided
+    net_cost_avoided = read_backtest_net_cost_avoided()
 
     return {
         "total_workflows": total_workflows,
@@ -52,7 +91,49 @@ def compute_kpi_metrics(workflows: list[dict[str, Any]]) -> dict[str, Any]:
         "executed_plans": executed_plans,
         "total_mitigation_cost_usd": total_mitigation_cost,
         "total_delay_days_saved": total_delay_saved,
+        "net_cost_avoided_usd": net_cost_avoided["value"],
+        "net_cost_avoided_note": net_cost_avoided["note"],
     }
+
+
+def read_backtest_net_cost_avoided() -> dict[str, Any]:
+    """Read net cost avoided from backtest summary JSON.
+
+    Returns:
+        Dictionary with 'value' (float or None) and 'note' (str).
+    """
+    summary_path = Path("reports/backtest_summary.json")
+    if not summary_path.exists():
+        return {"value": None, "note": "Run the backtest to compute net cost avoided vs no action."}
+
+    try:
+        with summary_path.open() as f:
+            data = json.load(f)
+
+        # Extract net benefit of full_system vs no_action
+        policies = data.get("policies", {})
+        full_system = policies.get("full_system", {})
+        net_benefit = full_system.get("net_benefit_vs_no_action", {})
+
+        mean_benefit = net_benefit.get("mean")
+        ci_lower = net_benefit.get("ci_lower")
+        ci_upper = net_benefit.get("ci_upper")
+
+        if mean_benefit is not None:
+            note = (
+                f"Net benefit vs no action: ${mean_benefit:,.2f} "
+                f"(95% CI: ${ci_lower:,.2f} – ${ci_upper:,.2f}). "
+                f"Assumptions: weekly budget ${data.get('config', {}).get('weekly_budget_usd', 50000):,.0f}, "
+                f"penalty rate {data.get('config', {}).get('penalty_rate_base', 0.1):.0%}/day, "
+                f"effectiveness {data.get('config', {}).get('effectiveness_base', 1.0):.2f}, "
+                f"bootstrap {data.get('config', {}).get('bootstrap_iterations', 1000)} iterations over weekly batches."
+            )
+            return {"value": mean_benefit, "note": note}
+        else:
+            return {"value": None, "note": "Backtest summary missing net benefit data."}
+
+    except (json.JSONDecodeError, OSError, KeyError) as e:
+        return {"value": None, "note": f"Failed to read backtest summary: {e}"}
 
 
 async def api_get(client: httpx.AsyncClient, endpoint: str) -> Any:
@@ -139,7 +220,7 @@ def render_sidebar() -> dict[str, Any]:
 
 def render_kpi_strip(metrics: dict[str, Any]) -> None:
     """Render KPI metrics strip."""
-    col1, col2, col3, col4, col5 = st.columns(5)
+    col1, col2, col3, col4, col5, col6 = st.columns(6)
 
     with col1:
         st.metric("Total Workflows", metrics["total_workflows"])
@@ -151,6 +232,16 @@ def render_kpi_strip(metrics: dict[str, Any]) -> None:
         st.metric("Total Mitigation Cost", f"${metrics['total_mitigation_cost_usd']:,.0f}")
     with col5:
         st.metric("Delay Days Saved", f"{metrics['total_delay_days_saved']:.1f}")
+    with col6:
+        net_avoided = metrics.get("net_cost_avoided_usd")
+        if net_avoided is not None:
+            st.metric("Net Cost Avoided vs No Action", f"${net_avoided:,.0f}")
+        else:
+            st.metric("Net Cost Avoided vs No Action", "N/A")
+        # Show note as caption
+        note = metrics.get("net_cost_avoided_note", "")
+        if note:
+            st.caption(note)
 
 
 def _render_risk_details(risk_result: dict[str, Any]) -> None:
@@ -276,8 +367,16 @@ def render_approval_queue(workflows: list[dict[str, Any]], client: httpx.AsyncCl
         st.info("No workflows awaiting approval.")
         return
 
+    # Sort by Value at Risk (descending)
+    pending = sort_by_value_at_risk(pending)
+
     for wf in pending:
-        with st.expander(f"Workflow: {wf['thread_id']} | Order: {wf['order_id']} | Risk: {wf.get('risk_probability', 0):.1%}"):
+        var = compute_value_at_risk(wf)
+        with st.expander(
+            f"Workflow: {wf['thread_id']} | Order: {wf['order_id']} | "
+            f"Risk: {wf.get('risk_probability', 0):.1%} | "
+            f"Value at Risk: ${var:,.0f}"
+        ):
             col1, col2 = st.columns([2, 1])
 
             with col1:
