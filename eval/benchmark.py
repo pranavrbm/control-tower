@@ -45,10 +45,9 @@ import xgboost as xgb
 
 from ml.data import FEATURE_COLUMNS
 from ml.predict import _load_models, _model_cache
-from ml.train import load_data
+from ml.train import _IsotonicCalibratedModel, _PlattCalibratedModel, _XGBoostWrapper, load_data  # noqa: F401 - needed for unpickling
 from optimizer.assumptions import (
     SLA_PENALTY_RATE_PER_DAY,
-    estimate_mitigation_cost,
     load_expected_delay_by_mode,
 )
 from optimizer.mitigation_solver import (
@@ -56,7 +55,7 @@ from optimizer.mitigation_solver import (
     OrderMitigationProblem,
     solve_mitigation_plan,
 )
-from optimizer.options import OrderContext, build_mitigation_options
+from optimizer.options import OrderContext, build_mitigation_options, estimate_mitigation_cost
 from schemas import MitigationActionType, MitigationOption
 
 log = logging.getLogger(__name__)
@@ -306,7 +305,7 @@ def _apply_mitigation_to_order(
 ) -> tuple[float, float]:
     """Apply a mitigation action to an order, return (cost_usd, delay_reduction_days).
 
-    Uses centralized assumptions from optimizer/assumptions.py. The delay reduction
+    Uses centralized assumptions from optimizer/options.py. The delay reduction
     is scaled by the action's confidence and the effectiveness_multiplier.
 
     Args:
@@ -1578,7 +1577,18 @@ def run_smoke_test() -> dict[str, Any]:
               f"Recall: {metrics.recall_on_truly_late:.3f}  FAR: {metrics.false_alert_rate:.3f}")
     print("=" * 80)
 
-    return {p: m.__dict__ for p, m in policy_results.items()}
+    return {p: {"mitigation_cost_usd": m.mitigation_cost_usd,
+                "realized_penalty_usd": m.realized_penalty_usd,
+                "net_total_cost_usd": m.net_total_cost_usd,
+                "orders_flagged": m.orders_flagged,
+                "orders_mitigated": m.orders_mitigated,
+                "recall_on_truly_late": m.recall_on_truly_late,
+                "false_alert_rate": m.false_alert_rate,
+                "true_positives": m.true_positives,
+                "false_positives": m.false_positives,
+                "true_negatives": m.true_negatives,
+                "false_negatives": m.false_negatives}
+            for p, m in policy_results.items()}
 
 
 # =============================================================================
