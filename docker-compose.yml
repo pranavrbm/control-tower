@@ -11,8 +11,8 @@ services:
     environment:
       - CONTROL_TOWER_API_URL=http://localhost:8000
     volumes:
-      - ./data:/app/data
-      - ./models:/app/models
+      - ./data:/app/data:ro
+      - ./models:/app/models:ro
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 30s

@@ -6,34 +6,67 @@ on:
   pull_request:
     branches: [main]
 
-permissions:
-  contents: read
+env:
+  UV_VERSION: "0.5.0"
+  PYTHON_VERSION: "3.11"
 
 jobs:
-  lint-and-test:
+  lint-and-typecheck:
+    name: Lint & Type Check
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up uv
+      - name: Install uv
         uses: astral-sh/setup-uv@v5
         with:
+          version: ${{ env.UV_VERSION }}
           enable-cache: true
-          python-version: "3.11"
+          cache-dependency-glob: "uv.lock"
 
-      - name: Sync dependencies
-        run: uv sync --locked
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: uv
 
-      - name: Run Ruff linting
+      - name: Install dependencies
+        run: uv sync --dev --frozen
+
+      - name: Run ruff check
         run: uv run ruff check .
 
-      - name: Run MyPy type checking
+      - name: Run ruff format check
+        run: uv run ruff format --check .
+
+      - name: Run mypy
         run: uv run mypy .
 
-      - name: Run fast test suite
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: uv
+
+      - name: Install dependencies
+        run: uv sync --dev --frozen
+
+      - name: Run pytest (CI subset - fast, no data/models/network)
         run: |
           uv run pytest \
             tests/test_scaffold.py \
@@ -42,4 +75,52 @@ jobs:
             tests/test_agents.py \
             tests/test_api.py \
             tests/test_sim_events_eval.py \
-            -v
+            -v --tb=short
+
+      - name: Run pytest (full suite with coverage)
+        run: |
+          uv run pytest \
+            --cov=core --cov=schemas --cov=ml --cov=rag --cov=optimizer --cov=agents --cov=sim --cov=events --cov=api --cov=dashboard --cov=eval \
+            --cov-report=xml \
+            --cov-report=term-missing \
+            -v --tb=short
+
+      - name: Upload coverage report
+        uses: codecov/codecov-action@v4
+        with:
+          files: ./coverage.xml
+          fail_ci_if_error: false
+
+  docker-build:
+    name: Docker Build Test
+    runs-on: ubuntu-latest
+    needs: [lint-and-typecheck, test]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: control-tower:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Validate docker-compose config
+        run: docker compose config --quiet
+
+      - name: Test docker compose up (health check)
+        run: |
+          docker compose up --build -d
+          # Wait for services to be healthy
+          timeout 120 bash -c 'until docker compose ps | grep -q "healthy"; do sleep 5; done'
+          # Test health endpoint
+          curl -f http://localhost:8000/health
+          # Clean up
+          docker compose down

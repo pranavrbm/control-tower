@@ -1,68 +1,81 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+coverage.xml
+.tox/
+.venv/
+venv/
+env/
+ENV/
+
+# Build artifacts
+*.egg-info/
+dist/
+build/
+*.whl
+
+# uv
+uv.lock
+
 # Environment
 .env
 .env.local
 .env.*.local
-
-# Virtual environment
-.venv/
-venv/
-ENV/
-
-# Python cache
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
-.Python
-
-# Build / distribution
-build/
-dist/
-*.egg-info/
-*.egg
-
-# Testing
-.pytest_cache/
-.coverage
-htmlcov/
-coverage.xml
-
-# Type checking
-.mypy_cache/
-.dmypy.json
-
-# Linting
-.ruff_cache/
-
-# Data directories
-data/raw/
-data/processed/
-
-# Models
-models/*.joblib
-models/*.json
-models/*.pkl
-
-# MLflow
-mlruns/
-.mlflow/
-
-# Reports
-reports/*.png
-reports/*.html
 
 # IDE
 .vscode/
 .idea/
 *.swp
 *.swo
+*~
 
 # OS
 .DS_Store
 Thumbs.db
 
+# Data (gitignored - large files)
+data/raw/
+data/processed/
+data/*.csv
+data/*.parquet
+
+# Models (gitignored - large files)
+models/
+*.joblib
+*.json
+*.pkl
+
+# Reports (gitignored - generated)
+reports/
+reports/*.png
+*.png
+*.json
+
+# MLflow
+mlruns/
+
+# LLM Cache
+.llm_cache/
+
 # Logs
 *.log
+logs/
 
 # Docker
 .docker/
+
+# Terraform
+*.tfstate
+*.tfstate.*
+.terraform/
+
+# Temporary
+tmp/
+temp/
