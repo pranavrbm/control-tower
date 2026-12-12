@@ -34,7 +34,7 @@ from agents.nodes import (
     planner_node,
 )
 from agents.state import ControlTowerState, get_initial_state
-from core.config import settings
+from core.config import get_risk_threshold, settings
 from optimizer.mitigation_solver import OptimizationResult
 from schemas import (
     AgentTrace,
@@ -61,15 +61,21 @@ class RootCauseSummary(BaseModel):
 # ============================================================================
 
 @pytest.fixture
-def initial_state() -> ControlTowerState:
-    """Provide a clean initial state for testing."""
-    return get_initial_state(order_id=0, risk_threshold=0.35, max_budget_usd=15000.0, max_revisions=2)
+def risk_threshold() -> float:
+    """Provide the calibrated risk threshold from models/metrics.json (fallback 0.35)."""
+    return get_risk_threshold()
 
 
 @pytest.fixture
-def high_risk_state() -> ControlTowerState:
+def initial_state(risk_threshold: float) -> ControlTowerState:
+    """Provide a clean initial state for testing."""
+    return get_initial_state(order_id=0, risk_threshold=risk_threshold, max_budget_usd=15000.0, max_revisions=2)
+
+
+@pytest.fixture
+def high_risk_state(risk_threshold: float) -> ControlTowerState:
     """Provide a state with high-risk order details pre-populated."""
-    state = get_initial_state(order_id=0, risk_threshold=0.35, max_budget_usd=15000.0, max_revisions=2, use_fake_llm=True)
+    state = get_initial_state(order_id=0, risk_threshold=risk_threshold, max_budget_usd=15000.0, max_revisions=2, use_fake_llm=True)
     state["order_details"] = {
         "order_id": "0",
         "region": "East Asia",
@@ -94,9 +100,9 @@ def high_risk_state() -> ControlTowerState:
 
 
 @pytest.fixture
-def low_risk_state() -> ControlTowerState:
+def low_risk_state(risk_threshold: float) -> ControlTowerState:
     """Provide a state with low-risk order details pre-populated."""
-    state = get_initial_state(order_id=1, risk_threshold=0.35, max_budget_usd=15000.0, max_revisions=2, use_fake_llm=True)
+    state = get_initial_state(order_id=1, risk_threshold=risk_threshold, max_budget_usd=15000.0, max_revisions=2, use_fake_llm=True)
     state["order_details"] = {
         "order_id": "1",
         "region": "North America",
@@ -739,7 +745,7 @@ class TestGraphIntegration:
     """Integration tests for the full workflow graph."""
 
     @pytest.mark.asyncio
-    async def test_low_risk_short_circuit(self, low_risk_state: ControlTowerState, mock_graph: Any) -> None:
+    async def test_low_risk_short_circuit(self, low_risk_state: ControlTowerState, mock_graph: Any, risk_threshold: float) -> None:
         """Test low-risk order short-circuits after monitor_node."""
         with patch("agents.nodes.get_order_details") as mock_get_details, \
              patch("agents.nodes.predict_risk") as mock_predict_risk:
@@ -751,7 +757,7 @@ class TestGraphIntegration:
             result = await mock_graph.ainvoke(low_risk_state, config=config)
 
             assert "risk_result" in result
-            assert result["risk_result"].probability < 0.35
+            assert result["risk_result"].probability < risk_threshold
             assert "plan" not in result or result.get("plan") is None
             trace_names = [t.agent_name for t in result.get("traces", [])]
             assert trace_names == ["monitor"]
@@ -1169,7 +1175,7 @@ class TestRunWorkflow:
     """Tests for run_workflow and resume_workflow helpers."""
 
     @pytest.mark.asyncio
-    async def test_run_workflow_low_risk(self, low_risk_state: ControlTowerState, mock_graph: Any) -> None:
+    async def test_run_workflow_low_risk(self, low_risk_state: ControlTowerState, mock_graph: Any, risk_threshold: float) -> None:
         """Test run_workflow helper with low-risk order."""
         with patch("agents.nodes.get_order_details") as mock_get_details, \
              patch("agents.nodes.predict_risk") as mock_predict_risk:
@@ -1184,7 +1190,7 @@ class TestRunWorkflow:
             )
 
             assert "risk_result" in result
-            assert result["risk_result"].probability < 0.35
+            assert result["risk_result"].probability < risk_threshold
 
     @pytest.mark.asyncio
     async def test_resume_workflow_helper(self, mock_graph: Any) -> None:
@@ -1262,7 +1268,7 @@ class TestRunWorkflow:
 
             config = {"configurable": {"thread_id": "test-helper-resume"}}
             await mock_graph.ainvoke(
-                get_initial_state(order_id=0, risk_threshold=0.35, max_budget_usd=15000.0),
+                get_initial_state(order_id=0, risk_threshold=get_risk_threshold(), max_budget_usd=15000.0),
                 config=config,
             )
 
@@ -1295,7 +1301,7 @@ class TestState:
         state = get_initial_state(order_id=42)
 
         assert state["order_id"] == 42
-        assert state["risk_threshold"] == 0.35
+        assert state["risk_threshold"] == get_risk_threshold()
         assert state["max_budget_usd"] == 15000.0
         assert state["revision_count"] == 0
         assert state["max_revisions"] == 2

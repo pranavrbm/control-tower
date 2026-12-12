@@ -335,13 +335,14 @@ class TestDashboardKPIs:
     def test_compute_kpi_metrics_empty(self) -> None:
         """Test KPI computation with empty workflow list."""
         metrics = compute_kpi_metrics([])
-        assert metrics == {
-            "total_workflows": 0,
-            "pending_approvals": 0,
-            "executed_plans": 0,
-            "total_mitigation_cost_usd": 0.0,
-            "total_delay_days_saved": 0.0,
-        }
+        assert metrics["total_workflows"] == 0
+        assert metrics["pending_approvals"] == 0
+        assert metrics["executed_plans"] == 0
+        assert metrics["total_mitigation_cost_usd"] == 0.0
+        assert metrics["total_delay_days_saved"] == 0.0
+        # New fields from backtest integration
+        assert "net_cost_avoided_usd" in metrics
+        assert "net_cost_avoided_note" in metrics
 
     def test_compute_kpi_metrics_with_data(self) -> None:
         """Test KPI computation with sample workflows."""

@@ -17,6 +17,8 @@ from typing import Any
 import httpx
 import streamlit as st
 
+from core.config import get_risk_threshold
+
 # Configuration
 API_URL = os.getenv("CONTROL_TOWER_API_URL", "http://localhost:8000")
 HTTP_OK = 200
@@ -182,8 +184,9 @@ def render_sidebar() -> dict[str, Any]:
     use_fake_llm = st.sidebar.checkbox(
         "Use Fake LLM", value=False, help="Use deterministic fake LLM for testing (no API calls)"
     )
+    default_threshold = get_risk_threshold()
     risk_threshold = st.sidebar.slider(
-        "Risk Threshold", 0.0, 1.0, 0.35, 0.05, help="Probability threshold for high-risk classification"
+        "Risk Threshold", 0.0, 1.0, default_threshold, 0.05, help="Probability threshold for high-risk classification"
     )
     max_budget = st.sidebar.number_input(
         "Max Budget (USD)",
