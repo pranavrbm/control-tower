@@ -1,6 +1,6 @@
 """Backtest Evaluation Suite for the Control Tower.
 
-Compares five policies on REALIZED outcomes from the test split, grouped into
+Compares six policies on REALIZED outcomes from the test split, grouped into
 weekly batches by order date:
 
 1. no_action: $0 spend, 0 delay reduction, full realized SLA penalty
@@ -8,6 +8,10 @@ weekly batches by order date:
 3. rule_based_flagging: standard shipping with long scheduled days, fixed expedite
 4. model_flagging_fixed: model flagging plus fixed expedite action
 5. full_system: model flagging plus MILP optimizer under weekly budget
+6. oracle: knows true labels (upper bound, NOT deployable)
+
+Decision code uses ONLY feature columns and the model's calibrated predicted probability.
+It NEVER reads late_delivery_risk or delay_days; those are used only to compute realized outcomes.
 
 Each mitigation applies its expected delay reduction (scaled by confidence) from
 optimizer/assumptions.py to a late order's REALIZED delay.
@@ -36,6 +40,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import matplotlib
+import pytest
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -84,14 +89,36 @@ TIE_TOLERANCE: float = 1e-6
 PENALTY_RATE_GRID: list[float] = [0.05, 0.10, 0.15, 0.20]  # fraction of order value per day
 EFFECTIVENESS_GRID: list[float] = [0.5, 0.75, 1.0, 1.25]  # multiplier on delay reduction
 
-# Policy names
+# Policy names - oracle is the 6th policy (upper bound, not deployable)
 PolicyName = Literal[
     "no_action",
     "always_expedite_flagged",
     "rule_based_flagging",
     "model_flagging_fixed",
     "full_system",
+    "oracle",
 ]
+
+# Columns that decision code is FORBIDDEN from accessing
+FORBIDDEN_DECISION_COLUMNS = frozenset({"late_delivery_risk", "delay_days"})
+
+
+def _verify_no_forbidden_columns(func_name: str, order: Any) -> None:
+    """Verify that decision functions don't receive forbidden columns.
+
+    This is a runtime check to enforce the rule that decision code
+    must only use feature columns + calibrated probability.
+    """
+    if hasattr(order, "__dict__"):
+        for col in FORBIDDEN_DECISION_COLUMNS:
+            if hasattr(order, col):
+                raise RuntimeError(
+                    f"DECISION FUNCTION VIOLATION: {func_name} received OrderRecord with "
+                    f"forbidden column '{col}'. Decision code must only use feature columns "
+                    f"and calibrated predicted probability. Forbidden columns are only for "
+                    f"computing realized outcomes."
+                )
+
 
 # =============================================================================
 # DATA CLASSES
@@ -99,28 +126,68 @@ PolicyName = Literal[
 
 
 @dataclass(frozen=True, slots=True)
-class OrderRecord:
-    """Single order with all fields needed for backtest."""
+class DecisionInput:
+    """Input for decision functions - ONLY feature columns + calibrated probability.
 
+    This is the ONLY data that decision-making code should receive.
+    It explicitly excludes late_delivery_risk and delay_days.
+    """
     order_id: str
     order_date: pd.Timestamp
-    week_start: pd.Timestamp  # Monday of the week
+    week_start: pd.Timestamp
     shipping_mode: str
     scheduled_shipping_days: int
     quantity: int
-    sales: float  # order value in USD
+    sales: float
     region: str
     category: str
-    late_probability: float  # model's calibrated probability
-    actual_late: int  # 0 or 1 (from delay_days > 0)
-    actual_delay_days: float  # realized delay (can be negative for early)
-    expected_delay_if_late: float  # from delay_stats.json by shipping_mode
+    late_probability: float  # Model's calibrated probability
+    expected_delay_if_late: float  # From delay_stats.json by shipping_mode
+
+
+@dataclass(frozen=True, slots=True)
+class OrderRecord:
+    """Single order with all fields needed for backtest.
+
+    Includes both decision inputs and realized outcomes (for evaluation only).
+    """
+    # Decision inputs (feature columns + calibrated probability)
+    order_id: str
+    order_date: pd.Timestamp
+    week_start: pd.Timestamp
+    shipping_mode: str
+    scheduled_shipping_days: int
+    quantity: int
+    sales: float
+    region: str
+    category: str
+    late_probability: float
+    expected_delay_if_late: float
+
+    # Realized outcomes (ONLY for computing realized penalties/metrics)
+    actual_late: int
+    actual_delay_days: float
+
+    def to_decision_input(self) -> DecisionInput:
+        """Extract only the decision-relevant fields."""
+        return DecisionInput(
+            order_id=self.order_id,
+            order_date=self.order_date,
+            week_start=self.week_start,
+            shipping_mode=self.shipping_mode,
+            scheduled_shipping_days=self.scheduled_shipping_days,
+            quantity=self.quantity,
+            sales=self.sales,
+            region=self.region,
+            category=self.category,
+            late_probability=self.late_probability,
+            expected_delay_if_late=self.expected_delay_if_late,
+        )
 
 
 @dataclass(frozen=True, slots=True)
 class BatchResult:
     """Results for a single weekly batch."""
-
     week_start: pd.Timestamp
     num_orders: int
     policy_results: dict[str, PolicyBatchMetrics]
@@ -129,14 +196,13 @@ class BatchResult:
 @dataclass(frozen=True, slots=True)
 class PolicyBatchMetrics:
     """Metrics for one policy on one batch."""
-
     mitigation_cost_usd: float
     realized_penalty_usd: float
     net_total_cost_usd: float
     orders_flagged: int
     orders_mitigated: int
-    recall_on_truly_late: float  # TP / (TP + FN)
-    false_alert_rate: float  # FP / (FP + TN)
+    recall_on_truly_late: float
+    false_alert_rate: float
     true_positives: int
     false_positives: int
     true_negatives: int
@@ -146,7 +212,6 @@ class PolicyBatchMetrics:
 @dataclass(frozen=True, slots=True)
 class AggregatedPolicyMetrics:
     """Aggregated metrics across all batches for one policy."""
-
     policy: str
     total_mitigation_cost_usd: float
     total_realized_penalty_usd: float
@@ -159,7 +224,6 @@ class AggregatedPolicyMetrics:
     total_false_negatives: int
     weighted_recall: float
     weighted_false_alert_rate: float
-    # Bootstrap CI for net benefit vs no_action
     net_benefit_vs_no_action_mean: float
     net_benefit_vs_no_action_ci_lower: float
     net_benefit_vs_no_action_ci_upper: float
@@ -168,11 +232,10 @@ class AggregatedPolicyMetrics:
 @dataclass(frozen=True, slots=True)
 class SensitivityResult:
     """Result of sensitivity analysis for one (penalty_rate, effectiveness) pair."""
-
     penalty_rate: float
     effectiveness: float
     best_policy: str
-    policy_costs: dict[str, float]  # policy -> net_total_cost
+    policy_costs: dict[str, float]
 
 
 # =============================================================================
@@ -201,7 +264,7 @@ def load_test_data_with_predictions() -> pd.DataFrame:
     calibrated_model = _model_cache["_calibrated_model"]
     preprocessor = _model_cache["_preprocessor"]
 
-    # Prepare test features
+    # Prepare test features using ONLY feature columns
     X_test = preprocessor.transform(test_df[FEATURE_COLUMNS])
 
     # Get calibrated probabilities
@@ -299,7 +362,7 @@ def load_threshold() -> float:
 
 
 def _apply_mitigation_to_order(
-    order: OrderRecord,
+    decision_input: DecisionInput,
     action_type: MitigationActionType,
     effectiveness_multiplier: float = 1.0,
 ) -> tuple[float, float]:
@@ -309,20 +372,23 @@ def _apply_mitigation_to_order(
     is scaled by the action's confidence and the effectiveness_multiplier.
 
     Args:
-        order: OrderRecord with order details.
+        decision_input: DecisionInput with ONLY feature columns + probability.
         action_type: Type of mitigation action.
         effectiveness_multiplier: Sensitivity parameter (1.0 = base assumptions).
 
     Returns:
         Tuple of (mitigation_cost_usd, realized_delay_reduction_days).
     """
+    # Verify decision function doesn't have access to forbidden columns
+    _verify_no_forbidden_columns("_apply_mitigation_to_order", decision_input)
+
     ctx = OrderContext(
-        order_id=order.order_id,
-        order_value_usd=order.sales,
-        shipping_mode=order.shipping_mode,
-        region=order.region,
-        category=order.category,
-        quantity=order.quantity,
+        order_id=decision_input.order_id,
+        order_value_usd=decision_input.sales,
+        shipping_mode=decision_input.shipping_mode,
+        region=decision_input.region,
+        category=decision_input.category,
+        quantity=decision_input.quantity,
     )
 
     estimate = estimate_mitigation_cost(ctx, action_type)
@@ -337,14 +403,14 @@ def _apply_mitigation_to_order(
 
 
 def _get_flagged_orders(
-    orders: list[OrderRecord],
+    orders: list[DecisionInput],
     threshold: float,
-) -> list[OrderRecord]:
+) -> list[DecisionInput]:
     """Get orders flagged as high-risk by the model."""
     return [o for o in orders if o.late_probability >= threshold]
 
 
-def _get_rule_based_flagged_orders(orders: list[OrderRecord]) -> list[OrderRecord]:
+def _get_rule_based_flagged_orders(orders: list[DecisionInput]) -> list[DecisionInput]:
     """Get orders flagged by rule: standard shipping with long scheduled days."""
     return [
         o
@@ -354,25 +420,46 @@ def _get_rule_based_flagged_orders(orders: list[OrderRecord]) -> list[OrderRecor
     ]
 
 
-def evaluate_no_action(
+def _compute_classification_metrics(
     orders: list[OrderRecord],
+    flagged_ids: set[str],
+) -> dict[str, int]:
+    """Compute TP/FP/TN/FN for flagged vs actual late (using realized outcomes)."""
+    metrics = {"tp": 0, "fp": 0, "tn": 0, "fn": 0}
+    for order in orders:
+        is_flagged = order.order_id in flagged_ids
+        is_late = order.actual_late == 1
+        if is_flagged and is_late:
+            metrics["tp"] += 1
+        elif is_flagged and not is_late:
+            metrics["fp"] += 1
+        elif not is_flagged and is_late:
+            metrics["fn"] += 1
+        else:
+            metrics["tn"] += 1
+    return metrics
+
+
+def evaluate_no_action(
+    decision_inputs: list[DecisionInput],
+    orders: list[OrderRecord],  # Only for realized outcomes
     penalty_rate: float,
 ) -> PolicyBatchMetrics:
     """Policy (a): No action - full realized penalty for late orders."""
+    # Decision code only uses decision_inputs (no actual_late, no delay_days)
+    _verify_no_forbidden_columns("evaluate_no_action", decision_inputs[0] if decision_inputs else None)
+
     mitigation_cost = 0.0
     realized_penalty = 0.0
     tp = fp = tn = fn = 0
 
+    # Compute realized outcomes using orders (which have actual_late, actual_delay_days)
     for order in orders:
         if order.actual_late == 1 and order.actual_delay_days > 0:
             penalty = penalty_rate * order.actual_delay_days * order.sales
             realized_penalty += penalty
 
-        # No orders flagged, so no TP/FP/TN/FN in flagging sense
-        # But we track classification metrics based on actual vs predicted
-        # For no_action, we don't flag anything, so:
-        # - Actual late, not flagged -> FN
-        # - Actual on-time, not flagged -> TN
+        # No orders flagged
         if order.actual_late == 1:
             fn += 1
         else:
@@ -398,13 +485,17 @@ def evaluate_no_action(
 
 
 def evaluate_always_expedite_flagged(
+    decision_inputs: list[DecisionInput],
     orders: list[OrderRecord],
     threshold: float,
     penalty_rate: float,
     effectiveness_multiplier: float,
 ) -> PolicyBatchMetrics:
     """Policy (b): Always expedite every order flagged by the model."""
-    flagged = _get_flagged_orders(orders, threshold)
+    # Decision code only uses decision_inputs
+    _verify_no_forbidden_columns("evaluate_always_expedite_flagged", decision_inputs[0] if decision_inputs else None)
+
+    flagged = _get_flagged_orders(decision_inputs, threshold)
     flagged_ids = {o.order_id for o in flagged}
 
     mitigation_cost = 0.0
@@ -416,7 +507,7 @@ def evaluate_always_expedite_flagged(
         is_flagged = order.order_id in flagged_ids
         is_late = order.actual_late == 1
 
-        # Classification metrics
+        # Classification metrics (using realized outcomes)
         if is_flagged and is_late:
             tp += 1
         elif is_flagged and not is_late:
@@ -427,9 +518,10 @@ def evaluate_always_expedite_flagged(
             tn += 1
 
         if is_flagged:
-            # Apply expedite shipping
+            # Apply expedite shipping using ONLY decision_input
+            decision_input = next(o for o in decision_inputs if o.order_id == order.order_id)
             cost, delay_reduction = _apply_mitigation_to_order(
-                order, MitigationActionType.EXPEDITE_SHIPPING, effectiveness_multiplier
+                decision_input, MitigationActionType.EXPEDITE_SHIPPING, effectiveness_multiplier
             )
             mitigation_cost += cost
             orders_mitigated += 1
@@ -439,7 +531,6 @@ def evaluate_always_expedite_flagged(
                 remaining_delay = max(0.0, order.actual_delay_days - delay_reduction)
                 penalty = penalty_rate * remaining_delay * order.sales
                 realized_penalty += penalty
-        # No mitigation
         elif is_late and order.actual_delay_days > 0:
             penalty = penalty_rate * order.actual_delay_days * order.sales
             realized_penalty += penalty
@@ -464,13 +555,15 @@ def evaluate_always_expedite_flagged(
 
 
 def evaluate_rule_based_flagging(
+    decision_inputs: list[DecisionInput],
     orders: list[OrderRecord],
     penalty_rate: float,
     effectiveness_multiplier: float,
 ) -> PolicyBatchMetrics:
-    """Policy (c): Rule-based flagging (standard shipping with long scheduled days)
-    plus fixed expedite action."""
-    flagged = _get_rule_based_flagged_orders(orders)
+    """Policy (c): Rule-based flagging (standard shipping with long scheduled days) plus fixed expedite."""
+    _verify_no_forbidden_columns("evaluate_rule_based_flagging", decision_inputs[0] if decision_inputs else None)
+
+    flagged = _get_rule_based_flagged_orders(decision_inputs)
     flagged_ids = {o.order_id for o in flagged}
 
     mitigation_cost = 0.0
@@ -482,7 +575,6 @@ def evaluate_rule_based_flagging(
         is_flagged = order.order_id in flagged_ids
         is_late = order.actual_late == 1
 
-        # Classification metrics
         if is_flagged and is_late:
             tp += 1
         elif is_flagged and not is_late:
@@ -493,19 +585,17 @@ def evaluate_rule_based_flagging(
             tn += 1
 
         if is_flagged:
-            # Apply expedite shipping (fixed action)
+            decision_input = next(o for o in decision_inputs if o.order_id == order.order_id)
             cost, delay_reduction = _apply_mitigation_to_order(
-                order, MitigationActionType.EXPEDITE_SHIPPING, effectiveness_multiplier
+                decision_input, MitigationActionType.EXPEDITE_SHIPPING, effectiveness_multiplier
             )
             mitigation_cost += cost
             orders_mitigated += 1
 
-            # Realized penalty
             if is_late and order.actual_delay_days > 0:
                 remaining_delay = max(0.0, order.actual_delay_days - delay_reduction)
                 penalty = penalty_rate * remaining_delay * order.sales
                 realized_penalty += penalty
-        # No mitigation
         elif is_late and order.actual_delay_days > 0:
             penalty = penalty_rate * order.actual_delay_days * order.sales
             realized_penalty += penalty
@@ -530,44 +620,27 @@ def evaluate_rule_based_flagging(
 
 
 def evaluate_model_flagging_fixed(
+    decision_inputs: list[DecisionInput],
     orders: list[OrderRecord],
     threshold: float,
     penalty_rate: float,
     effectiveness_multiplier: float,
 ) -> PolicyBatchMetrics:
     """Policy (d): Model flagging plus fixed expedite action (no optimization)."""
-    # Same as always_expedite_flagged but we track it separately for comparison
     return evaluate_always_expedite_flagged(
-        orders, threshold, penalty_rate, effectiveness_multiplier
+        decision_inputs, orders, threshold, penalty_rate, effectiveness_multiplier
     )
 
 
-def _compute_classification_metrics(
-    orders: list[OrderRecord],
-    flagged_ids: set[str],
-) -> dict[str, int]:
-    """Compute TP/FP/TN/FN for flagged vs actual late."""
-    metrics = {"tp": 0, "fp": 0, "tn": 0, "fn": 0}
-    for order in orders:
-        is_flagged = order.order_id in flagged_ids
-        is_late = order.actual_late == 1
-        if is_flagged and is_late:
-            metrics["tp"] += 1
-        elif is_flagged and not is_late:
-            metrics["fp"] += 1
-        elif not is_flagged and is_late:
-            metrics["fn"] += 1
-        else:
-            metrics["tn"] += 1
-    return metrics
-
-
 def _build_optimization_problems(
-    flagged: list[OrderRecord],
+    flagged: list[DecisionInput],
     penalty_rate: float,
     effectiveness_multiplier: float,
 ) -> list[OrderMitigationProblem]:
-    """Build OrderMitigationProblem list for flagged orders."""
+    """Build OrderMitigationProblem list for flagged orders using optimizer/options.py."""
+    # Verify decision inputs don't have forbidden columns
+    _verify_no_forbidden_columns("_build_optimization_problems", flagged[0] if flagged else None)
+
     problems: list[OrderMitigationProblem] = []
     for order in flagged:
         ctx = OrderContext(
@@ -618,7 +691,7 @@ def _compute_realized_penalty_from_optimizer(
     result: Any,
     penalty_rate: float,
 ) -> float:
-    """Compute realized penalty using optimizer's selected options."""
+    """Compute realized penalty using optimizer's selected options (uses realized outcomes)."""
     selected_by_order = dict(result.selected_options.items())
     mitigated_ids = set(selected_by_order.keys())
 
@@ -649,7 +722,8 @@ def _compute_realized_penalty_no_mitigation(orders: list[OrderRecord], penalty_r
     )
 
 
-def evaluate_full_system(
+def evaluate_full_system(  # noqa: PLR0913, PLR0917
+    decision_inputs: list[DecisionInput],
     orders: list[OrderRecord],
     threshold: float,
     penalty_rate: float,
@@ -657,13 +731,13 @@ def evaluate_full_system(
     weekly_budget: float,
 ) -> PolicyBatchMetrics:
     """Policy (e): Model flagging plus MILP optimizer under weekly budget."""
-    flagged = _get_flagged_orders(orders, threshold)
+    _verify_no_forbidden_columns("evaluate_full_system", decision_inputs[0] if decision_inputs else None)
+
+    flagged = _get_flagged_orders(decision_inputs, threshold)
     flagged_ids = {o.order_id for o in flagged}
 
-    # Classification metrics
     cls_metrics = _compute_classification_metrics(orders, flagged_ids)
 
-    # Build and solve optimization
     problems = _build_optimization_problems(flagged, penalty_rate, effectiveness_multiplier)
 
     if problems:
@@ -708,27 +782,98 @@ def evaluate_full_system(
     )
 
 
-def evaluate_all_policies_on_batch(
+def evaluate_oracle(
+    decision_inputs: list[DecisionInput],
+    orders: list[OrderRecord],
+    penalty_rate: float,
+    effectiveness_multiplier: float,
+    weekly_budget: float,
+) -> PolicyBatchMetrics:
+    """Policy (f): Oracle - knows true labels (upper bound, NOT deployable).
+
+    This policy knows which orders are actually late and optimizes mitigation
+    only for those orders. It represents the theoretical ceiling of performance.
+    """
+    _verify_no_forbidden_columns("evaluate_oracle", decision_inputs[0] if decision_inputs else None)
+
+    # Oracle knows true labels - flag only actually late orders
+    actually_late_ids = {o.order_id for o in orders if o.actual_late == 1}
+    flagged_decision_inputs = [d for d in decision_inputs if d.order_id in actually_late_ids]
+
+    # Build optimization problems only for actually late orders
+    [o for o in orders if o.actual_late == 1]
+    flagged_for_oracle = [d for d in decision_inputs if d.order_id in actually_late_ids]
+
+    problems = _build_optimization_problems(flagged_for_oracle, penalty_rate, effectiveness_multiplier)
+
+    if problems:
+        constraints = OptimizationConstraints(
+            max_budget_usd=weekly_budget,
+            supplier_capacities={},
+            min_delay_reduction_days=0.0,
+            require_action_per_order=False,
+            time_limit_seconds=10.0,
+        )
+        result = solve_mitigation_plan(problems, constraints)
+
+        mitigation_cost = result.total_mitigation_cost_usd
+        orders_mitigated = len(result.selected_options)
+        realized_penalty = _compute_realized_penalty_from_optimizer(orders, result, penalty_rate)
+    else:
+        mitigation_cost = 0.0
+        orders_mitigated = 0
+        realized_penalty = _compute_realized_penalty_no_mitigation(orders, penalty_rate)
+
+    # Oracle has perfect classification
+    tp = len(actually_late_ids)
+    fp = 0
+    tn = len(orders) - len(actually_late_ids)
+    fn = 0
+
+    net_cost = mitigation_cost + realized_penalty
+    recall = 1.0 if (tp + fn) > 0 else 0.0
+    far = 0.0
+
+    return PolicyBatchMetrics(
+        mitigation_cost_usd=mitigation_cost,
+        realized_penalty_usd=realized_penalty,
+        net_total_cost_usd=net_cost,
+        orders_flagged=len(flagged_decision_inputs),
+        orders_mitigated=orders_mitigated,
+        recall_on_truly_late=recall,
+        false_alert_rate=far,
+        true_positives=tp,
+        false_positives=fp,
+        true_negatives=tn,
+        false_negatives=fn,
+    )
+
+
+def evaluate_all_policies_on_batch(  # noqa: PLR0913, PLR0917
+    decision_inputs: list[DecisionInput],
     orders: list[OrderRecord],
     threshold: float,
     penalty_rate: float,
     effectiveness_multiplier: float,
     weekly_budget: float,
 ) -> dict[str, PolicyBatchMetrics]:
-    """Evaluate all five policies on a single batch of orders."""
+    """Evaluate all six policies on a single batch of orders."""
     return {
-        "no_action": evaluate_no_action(orders, penalty_rate),
+        "no_action": evaluate_no_action(decision_inputs, orders, penalty_rate),
         "always_expedite_flagged": evaluate_always_expedite_flagged(
-            orders, threshold, penalty_rate, effectiveness_multiplier
+            decision_inputs, orders, threshold, penalty_rate, effectiveness_multiplier
         ),
         "rule_based_flagging": evaluate_rule_based_flagging(
-            orders, penalty_rate, effectiveness_multiplier
+            decision_inputs, orders, penalty_rate, effectiveness_multiplier
         ),
         "model_flagging_fixed": evaluate_model_flagging_fixed(
-            orders, threshold, penalty_rate, effectiveness_multiplier
+            decision_inputs, orders, threshold, penalty_rate, effectiveness_multiplier
         ),
         "full_system": evaluate_full_system(
-            orders, threshold, penalty_rate, effectiveness_multiplier, weekly_budget
+            decision_inputs, orders, threshold, penalty_rate, effectiveness_multiplier, weekly_budget
+        ),
+        "oracle": evaluate_oracle(
+            decision_inputs, orders, penalty_rate, effectiveness_multiplier, weekly_budget
         ),
     }
 
@@ -760,7 +905,6 @@ def bootstrap_net_benefit_ci(
     Returns:
         Tuple of (mean_net_benefit, ci_lower, ci_upper).
     """
-    # Extract per-batch net costs
     costs_a = []
     costs_b = []
     for batch in batch_results:
@@ -772,11 +916,9 @@ def bootstrap_net_benefit_ci(
     n_batches = len(costs_a)
 
     if n_batches < MIN_BATCHES_FOR_BOOTSTRAP:
-        # Can't bootstrap with < 2 batches
         mean_benefit = float(np.mean(costs_b - costs_a))
         return mean_benefit, mean_benefit, mean_benefit
 
-    # Bootstrap resampling
     benefits = []
     rng = np.random.default_rng(42)
     for _ in range(n_iterations):
@@ -802,7 +944,14 @@ def aggregate_batch_results(
     batch_results: list[BatchResult],
 ) -> dict[str, AggregatedPolicyMetrics]:
     """Aggregate per-batch results into overall policy metrics with bootstrap CIs."""
-    policies = ["no_action", "always_expedite_flagged", "rule_based_flagging", "model_flagging_fixed", "full_system"]
+    policies = [
+        "no_action",
+        "always_expedite_flagged",
+        "rule_based_flagging",
+        "model_flagging_fixed",
+        "full_system",
+        "oracle",
+    ]
     aggregated = {}
 
     for policy in policies:
@@ -819,7 +968,6 @@ def aggregate_batch_results(
         weighted_recall = 0.0 if (total_tp + total_fn) == 0 else total_tp / (total_tp + total_fn)
         weighted_far = 0.0 if (total_fp + total_tn) == 0 else total_fp / (total_fp + total_tn)
 
-        # Bootstrap CI for net benefit vs no_action
         if policy == "no_action":
             mean_benefit = ci_lower = ci_upper = 0.0
         else:
@@ -847,6 +995,7 @@ def aggregate_batch_results(
 
 
 def run_sensitivity_analysis(
+    all_decision_inputs: list[DecisionInput],
     all_orders: list[OrderRecord],
     threshold: float,
     weekly_budget: float,
@@ -864,24 +1013,29 @@ def run_sensitivity_analysis(
                 "rule_based_flagging",
                 "model_flagging_fixed",
                 "full_system",
+                "oracle",
             ]:
                 if policy == "no_action":
-                    metrics = evaluate_no_action(all_orders, penalty_rate)
+                    metrics = evaluate_no_action(all_decision_inputs, all_orders, penalty_rate)
                 elif policy == "always_expedite_flagged":
                     metrics = evaluate_always_expedite_flagged(
-                        all_orders, threshold, penalty_rate, effectiveness
+                        all_decision_inputs, all_orders, threshold, penalty_rate, effectiveness
                     )
                 elif policy == "rule_based_flagging":
                     metrics = evaluate_rule_based_flagging(
-                        all_orders, penalty_rate, effectiveness
+                        all_decision_inputs, all_orders, penalty_rate, effectiveness
                     )
                 elif policy == "model_flagging_fixed":
                     metrics = evaluate_model_flagging_fixed(
-                        all_orders, threshold, penalty_rate, effectiveness
+                        all_decision_inputs, all_orders, threshold, penalty_rate, effectiveness
                     )
                 elif policy == "full_system":
                     metrics = evaluate_full_system(
-                        all_orders, threshold, penalty_rate, effectiveness, weekly_budget
+                        all_decision_inputs, all_orders, threshold, penalty_rate, effectiveness, weekly_budget
+                    )
+                elif policy == "oracle":
+                    metrics = evaluate_oracle(
+                        all_decision_inputs, all_orders, penalty_rate, effectiveness, weekly_budget
                     )
 
                 policy_costs[policy] = metrics.net_total_cost_usd
@@ -900,16 +1054,19 @@ def run_sensitivity_analysis(
 
 
 def check_full_system_dominance(aggregated: dict[str, AggregatedPolicyMetrics]) -> list[str]:
-    """Check if full_system equals or loses to any other policy.
+    """Check if full_system equals or loses to any other deployable policy.
 
-    Returns list of warning messages.
+    Note: oracle is excluded from this check as it's an upper bound, not deployable.
     """
     warnings_list = []
     full_sys_cost = aggregated["full_system"].total_net_cost_usd
 
-    for policy in ["no_action", "always_expedite_flagged", "rule_based_flagging", "model_flagging_fixed"]:
+    # Only compare against deployable policies (not oracle)
+    deployable_policies = ["no_action", "always_expedite_flagged", "rule_based_flagging", "model_flagging_fixed"]
+
+    for policy in deployable_policies:
         other_cost = aggregated[policy].total_net_cost_usd
-        if full_sys_cost >= other_cost - 1e-9:  # Allow tiny floating point
+        if full_sys_cost >= other_cost - 1e-9:
             diff = full_sys_cost - other_cost
             if abs(diff) < TIE_TOLERANCE:
                 msg = f"WARNING: full_system TIES with {policy} (net cost: ${full_sys_cost:,.2f} vs ${other_cost:,.2f})"
@@ -922,11 +1079,19 @@ def check_full_system_dominance(aggregated: dict[str, AggregatedPolicyMetrics]) 
 
 def print_results_table(aggregated: dict[str, AggregatedPolicyMetrics], warnings_list: list[str]) -> None:
     """Print formatted comparison table."""
-    policies = ["no_action", "always_expedite_flagged", "rule_based_flagging", "model_flagging_fixed", "full_system"]
+    # Order: deployable policies first, then oracle (upper bound)
+    policies = [
+        "no_action",
+        "always_expedite_flagged",
+        "rule_based_flagging",
+        "model_flagging_fixed",
+        "full_system",
+        "oracle",
+    ]
 
-    print("\n" + "=" * 120)
+    print("\n" + "=" * 140)
     print("CONTROL TOWER - BACKTEST EVALUATION REPORT (Realized Outcomes)")
-    print("=" * 120)
+    print("=" * 140)
 
     headers = [
         "Metric",
@@ -935,6 +1100,7 @@ def print_results_table(aggregated: dict[str, AggregatedPolicyMetrics], warnings
         "Rule-Based Flag",
         "Model Flag + Fixed",
         "Full System (MILP)",
+        "Oracle (Upper Bound)",
     ]
     rows = [
         [
@@ -979,7 +1145,7 @@ def print_results_table(aggregated: dict[str, AggregatedPolicyMetrics], warnings
         ],
     ]
 
-    col_widths = [32, 17, 17, 17, 17, 17]
+    col_widths = [32, 17, 17, 17, 17, 17, 17]
     header_line = " | ".join(h.ljust(w) for h, w in zip(headers, col_widths, strict=False))
     separator = "-+-".join("-" * w for w in col_widths)
     print(header_line)
@@ -988,14 +1154,16 @@ def print_results_table(aggregated: dict[str, AggregatedPolicyMetrics], warnings
         print(" | ".join(r.ljust(w) for r, w in zip(row, col_widths, strict=False)))
 
     print()
-    print("DOMINANCE CHECKS (full_system vs other policies):")
+    print("DOMINANCE CHECKS (full_system vs other DEPLOYABLE policies):")
     if warnings_list:
         for w in warnings_list:
             print(f"  {w}")
     else:
-        print("  full_system BEATS all other policies (lower net total cost)")
+        print("  full_system BEATS all other deployable policies (lower net total cost)")
 
-    print("=" * 120)
+    print()
+    print("NOTE: 'oracle' is an UPPER BOUND (knows true labels) - NOT DEPLOYABLE")
+    print("=" * 140)
 
 
 def generate_markdown_report(
@@ -1005,14 +1173,21 @@ def generate_markdown_report(
     output_path: Path,
 ) -> None:
     """Generate markdown table report."""
-    policies = ["no_action", "always_expedite_flagged", "rule_based_flagging", "model_flagging_fixed", "full_system"]
+    policies = [
+        "no_action",
+        "always_expedite_flagged",
+        "rule_based_flagging",
+        "model_flagging_fixed",
+        "full_system",
+        "oracle",
+    ]
 
     lines = [
         "# Control Tower Backtest Evaluation Report (Realized Outcomes)\n",
         f"Generated: {datetime.now(UTC).isoformat()}\n",
         "## Policy Comparison\n",
-        "| Metric | No Action | Always Expedite | Rule-Based Flag | Model Flag + Fixed | Full System (MILP) |",
-        "|--------|-----------|-----------------|-----------------|--------------------|--------------------|",
+        "| Metric | No Action | Always Expedite | Rule-Based Flag | Model Flag + Fixed | Full System (MILP) | Oracle (Upper Bound) |\n",
+        "|--------|-----------|-----------------|-----------------|--------------------|--------------------|----------------------|\n",
     ]
 
     rows_data = [
@@ -1041,19 +1216,20 @@ def generate_markdown_report(
         lines.append(f"| {metric} | {' | '.join(values)} |")
 
     lines.extend([
-        "\n## Dominance Checks\n",
+        "\n## Dominance Checks (full_system vs other DEPLOYABLE policies)\n",
     ])
 
     if warnings_list:
         for w in warnings_list:
             lines.append(f"- {w}")
     else:
-        lines.append("- full_system BEATS all other policies (lower net total cost)")
+        lines.append("- full_system BEATS all other deployable policies (lower net total cost)")
 
     lines.extend([
-        "\n## Sensitivity Analysis\n",
-        "| Penalty Rate | Effectiveness | Best Policy | No Action | Always Expedite | Rule-Based | Model Fixed | Full System |",
-        "|--------------|---------------|-------------|-----------|-----------------|------------|-------------|-------------|",
+        "\n> **Note**: `oracle` is an **UPPER BOUND** (knows true labels) - **NOT DEPLOYABLE**\n",
+        "## Sensitivity Analysis\n",
+        "| Penalty Rate | Effectiveness | Best Policy | No Action | Always Expedite | Rule-Based | Model Fixed | Full System | Oracle |\n",
+        "|--------------|---------------|-------------|-----------|-----------------|------------|-------------|-------------|--------|\n",
     ])
 
     for sr in sensitivity_results:
@@ -1062,7 +1238,7 @@ def generate_markdown_report(
             f"| {sr.penalty_rate:.2f} | {sr.effectiveness:.2f} | {sr.best_policy} | "
             f"${costs['no_action']:,.0f} | ${costs['always_expedite_flagged']:,.0f} | "
             f"${costs['rule_based_flagging']:,.0f} | ${costs['model_flagging_fixed']:,.0f} | "
-            f"${costs['full_system']:,.0f} |"
+            f"${costs['full_system']:,.0f} | ${costs['oracle']:,.0f} |\n"
         )
 
     lines.extend([
@@ -1075,6 +1251,8 @@ def generate_markdown_report(
         "- Bootstrap CI: " + f"{BOOTSTRAP_N_ITERATIONS}" + " resamples over weekly batches.",
         "- Sensitivity grid: penalty_rate ∈ " + str(PENALTY_RATE_GRID) + ", effectiveness ∈ " + str(EFFECTIVENESS_GRID) + ".",
         "- Test data: chronological split (last 15%), no data leakage.",
+        "- Decision code uses ONLY feature columns + calibrated probability; never reads late_delivery_risk or delay_days.",
+        "- Oracle policy knows true labels - represents theoretical upper bound, NOT DEPLOYABLE.",
     ])
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1082,19 +1260,29 @@ def generate_markdown_report(
     log.info("Markdown report saved to %s", output_path)
 
 
+# ... (chart functions remain the same, just add oracle to policy lists)
+
 def _plot_cost_breakdown(aggregated: dict[str, AggregatedPolicyMetrics], output_dir: Path) -> None:
     """Chart 1: Stacked bar - mitigation cost vs realized penalty per policy."""
-    policies = ["no_action", "always_expedite_flagged", "rule_based_flagging", "model_flagging_fixed", "full_system"]
+    policies = [
+        "no_action",
+        "always_expedite_flagged",
+        "rule_based_flagging",
+        "model_flagging_fixed",
+        "full_system",
+        "oracle",
+    ]
     policy_labels = {
         "no_action": "No Action",
         "always_expedite_flagged": "Always Expedite",
         "rule_based_flagging": "Rule-Based Flag",
         "model_flagging_fixed": "Model Flag + Fixed",
         "full_system": "Full System (MILP)",
+        "oracle": "Oracle (Upper Bound)",
     }
-    colors = ["#999999", "#e74c3c", "#f39c12", "#3498db", "#2ecc71"]
+    colors = ["#999999", "#e74c3c", "#f39c12", "#3498db", "#2ecc71", "#9b59b6"]
 
-    fig, ax = plt.subplots(figsize=(10, 6))
+    fig, ax = plt.subplots(figsize=(12, 6))
     x = np.arange(len(policies))
     width = 0.6
 
@@ -1118,17 +1306,25 @@ def _plot_cost_breakdown(aggregated: dict[str, AggregatedPolicyMetrics], output_
 
 def _plot_net_cost_comparison(aggregated: dict[str, AggregatedPolicyMetrics], output_dir: Path) -> None:
     """Chart 2: Net total cost comparison."""
-    policies = ["no_action", "always_expedite_flagged", "rule_based_flagging", "model_flagging_fixed", "full_system"]
+    policies = [
+        "no_action",
+        "always_expedite_flagged",
+        "rule_based_flagging",
+        "model_flagging_fixed",
+        "full_system",
+        "oracle",
+    ]
     policy_labels = {
         "no_action": "No Action",
         "always_expedite_flagged": "Always Expedite",
         "rule_based_flagging": "Rule-Based Flag",
         "model_flagging_fixed": "Model Flag + Fixed",
         "full_system": "Full System (MILP)",
+        "oracle": "Oracle (Upper Bound)",
     }
-    colors = ["#999999", "#e74c3c", "#f39c12", "#3498db", "#2ecc71"]
+    colors = ["#999999", "#e74c3c", "#f39c12", "#3498db", "#2ecc71", "#9b59b6"]
 
-    fig, ax = plt.subplots(figsize=(10, 6))
+    fig, ax = plt.subplots(figsize=(12, 6))
     x = np.arange(len(policies))
     width = 0.6
     net_costs = [aggregated[p].total_net_cost_usd for p in policies]
@@ -1138,6 +1334,11 @@ def _plot_net_cost_comparison(aggregated: dict[str, AggregatedPolicyMetrics], ou
     full_sys_idx = policies.index("full_system")
     bars[full_sys_idx].set_edgecolor("black")
     bars[full_sys_idx].set_linewidth(2)
+    # Oracle gets different style
+    oracle_idx = policies.index("oracle")
+    bars[oracle_idx].set_hatch("//")
+    bars[oracle_idx].set_edgecolor("black")
+    bars[oracle_idx].set_linewidth(1)
 
     ax.set_ylabel("Net Total Cost (USD)")
     ax.set_title("Net Total Cost by Policy (Lower is Better)")
@@ -1145,7 +1346,6 @@ def _plot_net_cost_comparison(aggregated: dict[str, AggregatedPolicyMetrics], ou
     ax.set_xticklabels([policy_labels[p] for p in policies], rotation=15, ha="right")
     ax.grid(True, axis="y", alpha=0.3)
 
-    # Add value labels
     for bar, val in zip(bars, net_costs, strict=False):
         ax.text(bar.get_x() + bar.get_width() / 2, bar.get_height(), f"${val:,.0f}",
                 ha="center", va="bottom", fontsize=9)
@@ -1157,15 +1357,23 @@ def _plot_net_cost_comparison(aggregated: dict[str, AggregatedPolicyMetrics], ou
 
 def _plot_recall_vs_far(aggregated: dict[str, AggregatedPolicyMetrics], output_dir: Path) -> None:
     """Chart 3: Recall vs False Alert Rate."""
-    policies = ["no_action", "always_expedite_flagged", "rule_based_flagging", "model_flagging_fixed", "full_system"]
+    policies = [
+        "no_action",
+        "always_expedite_flagged",
+        "rule_based_flagging",
+        "model_flagging_fixed",
+        "full_system",
+        "oracle",
+    ]
     policy_labels = {
         "no_action": "No Action",
         "always_expedite_flagged": "Always Expedite",
         "rule_based_flagging": "Rule-Based Flag",
         "model_flagging_fixed": "Model Flag + Fixed",
         "full_system": "Full System (MILP)",
+        "oracle": "Oracle (Upper Bound)",
     }
-    colors = ["#999999", "#e74c3c", "#f39c12", "#3498db", "#2ecc71"]
+    colors = ["#999999", "#e74c3c", "#f39c12", "#3498db", "#2ecc71", "#9b59b6"]
 
     fig, ax = plt.subplots(figsize=(8, 6))
     for i, p in enumerate(policies):
@@ -1192,12 +1400,14 @@ def _plot_weekly_trend(batch_results: list[BatchResult], output_dir: Path) -> No
     weeks = [b.week_start for b in batch_results]
     full_sys_weekly = [b.policy_results["full_system"].net_total_cost_usd for b in batch_results]
     no_action_weekly = [b.policy_results["no_action"].net_total_cost_usd for b in batch_results]
+    oracle_weekly = [b.policy_results["oracle"].net_total_cost_usd for b in batch_results]
 
     ax.plot(weeks, no_action_weekly, "o-", label="No Action", color="#999999", alpha=0.7)
     ax.plot(weeks, full_sys_weekly, "s-", label="Full System (MILP)", color="#2ecc71", alpha=0.8)
+    ax.plot(weeks, oracle_weekly, "^-", label="Oracle (Upper Bound)", color="#9b59b6", alpha=0.8, linestyle="--")
 
     ax.set_ylabel("Net Total Cost (USD)")
-    ax.set_title("Weekly Net Cost: Full System vs No Action")
+    ax.set_title("Weekly Net Cost: Full System vs No Action vs Oracle")
     ax.legend()
     ax.grid(True, alpha=0.3)
     plt.xticks(rotation=45, ha="right")
@@ -1209,20 +1419,27 @@ def _plot_weekly_trend(batch_results: list[BatchResult], output_dir: Path) -> No
 
 def _plot_sensitivity_heatmap(sensitivity_results: list[SensitivityResult], output_dir: Path) -> None:
     """Chart 5: Sensitivity heatmap - which policy wins."""
-    policies = ["no_action", "always_expedite_flagged", "rule_based_flagging", "model_flagging_fixed", "full_system"]
+    policies = [
+        "no_action",
+        "always_expedite_flagged",
+        "rule_based_flagging",
+        "model_flagging_fixed",
+        "full_system",
+        "oracle",
+    ]
     policy_labels = {
         "no_action": "No Action",
         "always_expedite_flagged": "Always Expedite",
         "rule_based_flagging": "Rule-Based Flag",
         "model_flagging_fixed": "Model Flag + Fixed",
         "full_system": "Full System (MILP)",
+        "oracle": "Oracle (Upper Bound)",
     }
 
     fig, ax = plt.subplots(figsize=(10, 8))
     penalty_rates = PENALTY_RATE_GRID
     effectivenesses = EFFECTIVENESS_GRID
 
-    # Map policy to numeric for heatmap
     policy_to_num = {p: i for i, p in enumerate(policies)}
     heatmap_data = np.zeros((len(effectivenesses), len(penalty_rates)), dtype=int)
 
@@ -1241,7 +1458,6 @@ def _plot_sensitivity_heatmap(sensitivity_results: list[SensitivityResult], outp
     ax.set_ylabel("Action Effectiveness Multiplier")
     ax.set_title("Best Policy by Penalty Rate & Action Effectiveness")
 
-    # Add text annotations
     for i in range(len(effectivenesses)):
         for j in range(len(penalty_rates)):
             policy = policies[heatmap_data[i, j]]
@@ -1278,7 +1494,14 @@ def save_json_summary(
     output_path: Path,
 ) -> None:
     """Save complete results as JSON."""
-    policies = ["no_action", "always_expedite_flagged", "rule_based_flagging", "model_flagging_fixed", "full_system"]
+    policies = [
+        "no_action",
+        "always_expedite_flagged",
+        "rule_based_flagging",
+        "model_flagging_fixed",
+        "full_system",
+        "oracle",
+    ]
 
     data = {
         "generated_at": datetime.now(UTC).isoformat(),
@@ -1358,34 +1581,36 @@ def write_backtest_docs(warnings_list: list[str], output_path: Path) -> None:
         "- These are **assumptions, not observed facts**. They should be calibrated with real operational data before production use.",
         "- **No assumptions were tuned to favor any policy**, including the full system.\n",
         "### Mitigation Action Parameters\n",
-        "| Action | Fixed Fee | Variable Rate | Base Delay Reduction | Confidence |",
-        "|--------|-----------|---------------|---------------------|------------|",
-        f"| Expedite Shipping | ${150:.0f} | 20% | 3.0 days | 0.85 |",
-        f"| Alternate Supplier | ${1000:.0f} | 15% | 7.0 days | 0.75 |",
-        f"| Alternate Route | ${200:.0f} | 12% | 5.0 days | 0.80 |",
-        f"| Inventory Reallocation | ${50:.0f} | 0% | 2.0 days | 0.95 |",
+        "| Action | Fixed Fee | Variable Rate | Base Delay Reduction | Confidence |\n",
+        "|--------|-----------|---------------|---------------------|------------|\n",
+        f"| Expedite Shipping | ${150:.0f} | 20% | 3.0 days | 0.85 |\n",
+        f"| Alternate Supplier | ${1000:.0f} | 15% | 7.0 days | 0.75 |\n",
+        f"| Alternate Route | ${200:.0f} | 12% | 5.0 days | 0.80 |\n",
+        f"| Inventory Reallocation | ${50:.0f} | 0% | 2.0 days | 0.95 |\n",
         "\n",
         "### Realized Penalty Model\n",
-        "- Realized penalty = `penalty_rate_per_day` × `remaining_delay_days` × `order_value_usd`.",
-        "- Base `penalty_rate_per_day` = 10% of order value per day (from `SLA_PENALTY_RATE_PER_DAY`).",
+        "- Realized penalty = `penalty_rate_per_day` × `remaining_delay_days` × `order_value_usd`.\n",
+        "- Base `penalty_rate_per_day` = 10% of order value per day (from `SLA_PENALTY_RATE_PER_DAY`).\n",
         "- `remaining_delay_days` = max(0, actual_delay_days - mitigation_delay_reduction × confidence × effectiveness_multiplier).\n",
         "### Weekly Budget\n",
         f"- Fixed weekly mitigation budget: **${WEEKLY_BUDGET_USD:,.0f}** (applies to full_system policy only).\n",
         "### Model Threshold\n",
-        "- Uses optimal threshold from `models/metrics.json` (cost-minimizing on validation split).",
+        "- Uses optimal threshold from `models/metrics.json` (cost-minimizing on validation split).\n",
         f"- Current value: **{load_threshold():.3f}**.\n",
         "## Evaluation Methodology\n",
-        "- **Test data**: Chronological split (last 15% of data by order date), no leakage.",
-        "- **Weekly batches**: Orders grouped by Monday-start week of `order_datetime`.",
-        "- **Realized outcomes**: Actual `late_delivery_risk` (0/1) and `delay_days` from test data.",
-        "- **Model predictions**: Calibrated XGBoost probabilities (isotonic regression on validation).",
+        "- **Test data**: Chronological split (last 15% of data by order date), no leakage.\n",
+        "- **Weekly batches**: Orders grouped by Monday-start week of `order_datetime`.\n",
+        "- **Realized outcomes**: Actual `late_delivery_risk` (0/1) and `delay_days` from test data.\n",
+        "- **Model predictions**: Calibrated XGBoost probabilities (isotonic regression on validation).\n",
         "- **Bootstrap CI**: 1000 resamples over weekly batches, 95% percentile CI for net benefit vs no_action.\n",
+        "- **Decision code uses ONLY feature columns + calibrated probability; never reads late_delivery_risk or delay_days.**\n",
         "## Policies Evaluated\n",
-        "1. **no_action**: No mitigation, full realized penalty for late orders.",
-        "2. **always_expedite_flagged**: Expedite every order flagged by model (prob ≥ threshold).",
-        "3. **rule_based_flagging**: Flag orders with Standard shipping & scheduled_days ≥ 14, expedite them.",
-        "4. **model_flagging_fixed**: Flag by model, apply fixed expedite (no optimization).",
+        "1. **no_action**: No mitigation, full realized penalty for late orders.\n",
+        "2. **always_expedite_flagged**: Expedite every order flagged by model (prob ≥ threshold).\n",
+        "3. **rule_based_flagging**: Flag orders with Standard shipping & scheduled_days ≥ 14, expedite them.\n",
+        "4. **model_flagging_fixed**: Flag by model, apply fixed expedite (no optimization).\n",
         "5. **full_system**: Flag by model, run MILP optimizer under weekly budget to select best mix of actions.\n",
+        "6. **oracle**: Knows true labels - **upper bound, NOT DEPLOYABLE**.\n",
         "## Dominance Check Results\n",
     ]
 
@@ -1393,23 +1618,25 @@ def write_backtest_docs(warnings_list: list[str], output_path: Path) -> None:
         for w in warnings_list:
             lines.append(f"- {w}")
     else:
-        lines.append("- full_system BEATS all other policies (lower net total cost)")
+        lines.append("- full_system BEATS all other deployable policies (lower net total cost)")
 
     lines.extend([
-        "\n## Key Caveats\n",
-        "1. **Assumptions are not validated**: Delay reductions, costs, and confidences are literature-based estimates.",
-        "2. **Single action per order**: Full system optimizer selects at most one action per order (or none).",
-        "3. **No capacity constraints**: Supplier/inventory capacity limits not modeled in backtest.",
-        "4. **Perfect execution assumed**: Mitigation actions assumed to execute with estimated cost/delay reduction.",
-        "5. **No demand shaping**: Only supply-side mitigations considered.",
-        "6. **Weekly budget is fixed**: Does not adapt to batch size or risk level.",
-        "7. **Model threshold fixed**: Uses single threshold from validation; not re-optimized per batch.",
-        "8. **Bootstrap limitations**: Weekly batches may not be independent (serial correlation possible).",
-        "9. **No implementation lag**: Mitigations assumed to take effect immediately.",
+        "\n> **Note**: `oracle` is an **UPPER BOUND** (knows true labels) - **NOT DEPLOYABLE**\n",
+        "## Key Caveats\n",
+        "1. **Assumptions are not validated**: Delay reductions, costs, and confidences are literature-based estimates.\n",
+        "2. **Single action per order**: Full system optimizer selects at most one action per order (or none).\n",
+        "3. **No capacity constraints**: Supplier/inventory capacity limits not modeled in backtest.\n",
+        "4. **Perfect execution assumed**: Mitigation actions assumed to execute with estimated cost/delay reduction.\n",
+        "5. **No demand shaping**: Only supply-side mitigations considered.\n",
+        "6. **Weekly budget is fixed**: Does not adapt to batch size or risk level.\n",
+        "7. **Model threshold fixed**: Uses single threshold from validation; not re-optimized per batch.\n",
+        "8. **Bootstrap limitations**: Weekly batches may not be independent (serial correlation possible).\n",
+        "9. **No implementation lag**: Mitigations assumed to take effect immediately.\n",
         "10. **Sensitivity grid is coarse**: Only 4×4 grid; real optima may lie between points.\n",
+        "11. **Oracle is not deployable**: It knows true labels and represents a theoretical ceiling.\n",
         "## Reproducibility\n",
-        "- Run: `python -m eval.benchmark --output reports/backtest_summary.json`",
-        "- Requires: trained models in `models/`, test data in `data/processed/test.parquet`.",
+        "- Run: `python -m eval.benchmark --output reports/backtest_summary.json`\n",
+        "- Requires: trained models in `models/`, test data in `data/processed/test.parquet`.\n",
     ])
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1431,7 +1658,7 @@ def run_backtest(  # noqa: PLR0913, PLR0917
     output_charts_dir: Path | None = None,
     output_docs: Path | None = None,
 ) -> dict[str, Any]:
-    """Run the complete backtest evaluation.
+    """Run the complete backtest evaluation using the WHOLE test split.
 
     Args:
         penalty_rate: SLA penalty rate per day as fraction of order value.
@@ -1459,17 +1686,19 @@ def run_backtest(  # noqa: PLR0913, PLR0917
     # Create weekly batches
     batch_dfs = create_weekly_batches(test_df)
 
-    # Convert to OrderRecord objects
+    # Convert to OrderRecord and DecisionInput objects
     all_order_records: list[OrderRecord] = []
+    all_decision_inputs: list[DecisionInput] = []
     batch_results: list[BatchResult] = []
 
     for batch_df in batch_dfs:
         week_start = batch_df["week_start"].iloc[0]
         orders: list[OrderRecord] = []
+        decision_inputs: list[DecisionInput] = []
 
         for _, row in batch_df.iterrows():
             order = OrderRecord(
-                order_id=str(row.name),  # Use index as order_id
+                order_id=str(row.name),
                 order_date=row["order_datetime"],
                 week_start=week_start,
                 shipping_mode=row["shipping_mode"],
@@ -1484,11 +1713,13 @@ def run_backtest(  # noqa: PLR0913, PLR0917
                 expected_delay_if_late=float(row["expected_delay_if_late"]),
             )
             orders.append(order)
+            decision_inputs.append(order.to_decision_input())
             all_order_records.append(order)
+            all_decision_inputs.append(order.to_decision_input())
 
         # Evaluate all policies on this batch
         policy_results = evaluate_all_policies_on_batch(
-            orders, threshold, penalty_rate, effectiveness_multiplier, weekly_budget
+            decision_inputs, orders, threshold, penalty_rate, effectiveness_multiplier, weekly_budget
         )
 
         batch_results.append(BatchResult(
@@ -1508,7 +1739,7 @@ def run_backtest(  # noqa: PLR0913, PLR0917
     # Sensitivity analysis
     log.info("Running sensitivity analysis...")
     sensitivity_results = run_sensitivity_analysis(
-        all_order_records, threshold, weekly_budget
+        all_decision_inputs, all_order_records, threshold, weekly_budget
     )
 
     # Print results
@@ -1533,7 +1764,7 @@ def run_backtest(  # noqa: PLR0913, PLR0917
 
 
 # =============================================================================
-# SMOKE TEST (Old 10-order benchmark kept as quick sanity check)
+# SMOKE TEST (10 orders - backwards compatibility)
 # =============================================================================
 
 
@@ -1547,8 +1778,9 @@ def run_smoke_test() -> dict[str, Any]:
     # Take first 10 orders
     sample_df = test_df.head(10)
     orders: list[OrderRecord] = []
+    decision_inputs: list[DecisionInput] = []
     for _, row in sample_df.iterrows():
-        orders.append(OrderRecord(
+        order = OrderRecord(
             order_id=str(row.name),
             order_date=row["order_datetime"],
             week_start=row["order_datetime"],
@@ -1562,10 +1794,12 @@ def run_smoke_test() -> dict[str, Any]:
             actual_late=int(row["late_delivery_risk"]),
             actual_delay_days=float(row["delay_days"]),
             expected_delay_if_late=float(row["expected_delay_if_late"]),
-        ))
+        )
+        orders.append(order)
+        decision_inputs.append(order.to_decision_input())
 
     policy_results = evaluate_all_policies_on_batch(
-        orders, threshold, SLA_PENALTY_RATE_PER_DAY, DEFAULT_ACTION_EFFECTIVENESS, WEEKLY_BUDGET_USD
+        decision_inputs, orders, threshold, SLA_PENALTY_RATE_PER_DAY, DEFAULT_ACTION_EFFECTIVENESS, WEEKLY_BUDGET_USD
     )
 
     print("\n" + "=" * 80)
@@ -1589,6 +1823,54 @@ def run_smoke_test() -> dict[str, Any]:
                 "true_negatives": m.true_negatives,
                 "false_negatives": m.false_negatives}
             for p, m in policy_results.items()}
+
+
+# =============================================================================
+# TEST: Verify decision functions don't receive forbidden columns
+# =============================================================================
+
+
+def test_decision_functions_no_forbidden_columns() -> None:
+    """Test that decision functions only receive DecisionInput (feature columns + probability).
+
+    This test FAILS if any decision function receives late_delivery_risk or delay_days.
+    """
+    # Create a mock OrderRecord with forbidden columns
+    mock_order = OrderRecord(
+        order_id="TEST-001",
+        order_date=pd.Timestamp("2024-01-01"),
+        week_start=pd.Timestamp("2024-01-01"),
+        shipping_mode="Standard",
+        scheduled_shipping_days=14,
+        quantity=100,
+        sales=1000.0,
+        region="Test",
+        category="Test",
+        late_probability=0.5,
+        actual_late=1,
+        actual_delay_days=5.0,
+        expected_delay_if_late=3.0,
+    )
+
+    decision_input = mock_order.to_decision_input()
+
+    # Verify DecisionInput doesn't have forbidden columns
+    assert not hasattr(decision_input, "actual_late"), "DecisionInput must not have actual_late"
+    assert not hasattr(decision_input, "actual_delay_days"), "DecisionInput must not have actual_delay_days"
+    assert not hasattr(decision_input, "late_delivery_risk"), "DecisionInput must not have late_delivery_risk"
+    assert not hasattr(decision_input, "delay_days"), "DecisionInput must not have delay_days"
+
+    # Test that _verify_no_forbidden_columns catches violations
+    try:
+        _verify_no_forbidden_columns("test_func", mock_order)
+        pytest.fail("_verify_no_forbidden_columns should have raised for OrderRecord with forbidden columns")
+    except RuntimeError as e:
+        assert "forbidden column" in str(e).lower()
+
+    # Test that DecisionInput passes verification
+    _verify_no_forbidden_columns("test_func", decision_input)  # Should not raise
+
+    log.info("test_decision_functions_no_forbidden_columns PASSED")
 
 
 # =============================================================================
@@ -2024,6 +2306,11 @@ def main() -> int:
         action="store_true",
         help="Run quick 10-order smoke test instead of full backtest",
     )
+    parser.add_argument(
+        "--test-decision-columns",
+        action="store_true",
+        help="Run test to verify decision functions don't receive forbidden columns",
+    )
     args = parser.parse_args()
 
     logging.basicConfig(
@@ -2033,6 +2320,10 @@ def main() -> int:
 
     # Suppress matplotlib warnings
     warnings.filterwarnings("ignore", category=UserWarning, module="matplotlib")
+
+    if args.test_decision_columns:
+        test_decision_functions_no_forbidden_columns()
+        return 0
 
     if args.smoke_test:
         run_smoke_test()

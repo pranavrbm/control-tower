@@ -1191,7 +1191,7 @@ class TestRunWorkflow:
             assert result["risk_result"].probability < risk_threshold
 
     @pytest.mark.asyncio
-    async def test_resume_workflow_helper(self, mock_graph: Any) -> None:
+    async def test_resume_workflow_helper(self, mock_graph: Any, risk_threshold: float) -> None:
         """Test resume_workflow helper."""
         with patch("agents.nodes.get_order_details") as mock_get_details, \
              patch("agents.nodes.predict_risk") as mock_predict_risk, \
