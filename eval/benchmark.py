@@ -1078,7 +1078,7 @@ def generate_markdown_report(
     ])
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text("\n".join(lines))
+    output_path.write_text("\n".join(lines), encoding="utf-8")
     log.info("Markdown report saved to %s", output_path)
 
 
@@ -1413,7 +1413,7 @@ def write_backtest_docs(warnings_list: list[str], output_path: Path) -> None:
     ])
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text("\n".join(lines))
+    output_path.write_text("\n".join(lines), encoding="utf-8")
     log.info("Backtest docs saved to %s", output_path)
 
 
