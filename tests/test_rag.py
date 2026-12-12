@@ -42,7 +42,8 @@ class TestSyntheticNewsGeneration:
             assert event.summary
             assert event.event_type in NewsEventType
             assert event.severity in NewsEventSeverity
-            assert event.source_name is not None and len(event.source_name) > 0
+            assert event.source_name == "Simulated scenario library"
+            assert event.source_url is not None and event.source_url.startswith("simulated://scenario/")
 
     def test_generate_synthetic_news_custom_count(self) -> None:
         """Test generating custom count of synthetic news events."""
@@ -53,6 +54,10 @@ class TestSyntheticNewsGeneration:
         """Test generating more than available synthetic templates."""
         events = generate_synthetic_news(count=60)
         assert len(events) == 53  # Limited by template count (53 templates)
+        # Verify all events have the correct simulated source
+        for event in events:
+            assert event.source_name == "Simulated scenario library"
+            assert event.source_url is not None and event.source_url.startswith("simulated://scenario/")
 
     def test_synthetic_news_covers_regions(self) -> None:
         """Test that synthetic news covers expected regions."""

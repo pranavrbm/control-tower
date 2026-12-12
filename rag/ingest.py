@@ -44,7 +44,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["China"],
         "affected_regions": ["East Asia", "Shanghai"],
         "affected_ports": ["Shanghai", "Yangshan"],
-        "source_name": "Reuters Supply Chain",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/1",
     },
     {
         "title": "Taiwan Imposes Export Restrictions on Advanced Chips",
@@ -54,7 +55,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Taiwan"],
         "affected_regions": ["East Asia", "Hsinchu"],
         "affected_ports": ["Taichung", "Kaohsiung"],
-        "source_name": "Nikkei Asia",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/2",
     },
     {
         "title": "Typhoon Haikui Batters Southeast Asia Manufacturing Hubs",
@@ -64,7 +66,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Vietnam", "Thailand"],
         "affected_regions": ["Southeast Asia", "Bac Ninh", "Chonburi"],
         "affected_ports": ["Hai Phong", "Laem Chabang"],
-        "source_name": "Bloomberg Supply Chain",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/3",
     },
     {
         "title": "Suez Canal Transit Delays Impact Europe-Asia Electronics Trade",
@@ -74,7 +77,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Egypt", "Malaysia", "Singapore"],
         "affected_regions": ["Middle East", "Southeast Asia", "Europe"],
         "affected_ports": ["Suez", "Port Said", "Singapore", "Port Klang"],
-        "source_name": "Financial Times",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/4",
     },
     {
         "title": "Dresden Fab Power Outage Disrupts European Auto Chip Supply",
@@ -84,7 +88,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Germany"],
         "affected_regions": ["Europe", "Saxony"],
         "affected_ports": ["Hamburg", "Rotterdam"],
-        "source_name": "EE Times Europe",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/5",
     },
     {
         "title": "North American Rail Strike Threatens Component Distribution",
@@ -94,7 +99,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["USA"],
         "affected_regions": ["North America", "Texas", "Illinois", "Georgia"],
         "affected_ports": ["Los Angeles", "Long Beach", "Houston"],
-        "source_name": "Wall Street Journal",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/6",
     },
     {
         "title": "Malaysia Penang Floods Submerge Semiconductor Assembly Plants",
@@ -104,7 +110,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Malaysia"],
         "affected_regions": ["Southeast Asia", "Penang"],
         "affected_ports": ["Penang", "Port Klang"],
-        "source_name": "The Edge Malaysia",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/7",
     },
     {
         "title": "Japan Restricts Photoresist Exports to China",
@@ -114,7 +121,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Japan", "China"],
         "affected_regions": ["East Asia"],
         "affected_ports": ["Tokyo", "Yokohama", "Shanghai"],
-        "source_name": "Asahi Shimbun",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/8",
     },
     {
         "title": "South Korea Truckers Strike Disrupts Chip Logistics",
@@ -124,7 +132,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["South Korea"],
         "affected_regions": ["East Asia", "Gyeonggi", "North Chungcheong"],
         "affected_ports": ["Busan", "Incheon"],
-        "source_name": "Korea Economic Daily",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/9",
     },
     {
         "title": "Texas Winter Storm Freezes Analog Semiconductor Production",
@@ -134,7 +143,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["USA"],
         "affected_regions": ["North America", "Texas"],
         "affected_ports": ["Houston", "Dallas"],
-        "source_name": "Dallas Morning News",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/10",
     },
     {
         "title": "India Semiconductor Mission Accelerates Domestic Production",
@@ -144,7 +154,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["India"],
         "affected_regions": ["South Asia", "Gujarat", "Assam"],
         "affected_ports": ["Mundra", "Kolkata"],
-        "source_name": "Economic Times India",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/11",
     },
     {
         "title": "Vietnam Emerges as Alternative Assembly Hub Amid China Diversification",
@@ -154,7 +165,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Vietnam"],
         "affected_regions": ["Southeast Asia", "Bac Giang", "Hai Duong"],
         "affected_ports": ["Hai Phong", "Cai Mep"],
-        "source_name": "VnExpress International",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/12",
     },
     {
         "title": "Rare Earth Export Quotas Tighten from China",
@@ -164,7 +176,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["China"],
         "affected_regions": ["East Asia", "Inner Mongolia", "Jiangxi"],
         "affected_ports": ["Baotou", "Ganzhou"],
-        "source_name": "South China Morning Post",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/13",
     },
     {
         "title": "Panama Canal Drought Reduces Container Capacity 36%",
@@ -174,7 +187,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Panama"],
         "affected_regions": ["Central America", "Global Trade Routes"],
         "affected_ports": ["Balboa", "Cristobal", "Los Angeles", "New York"],
-        "source_name": "Journal of Commerce",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/14",
     },
     {
         "title": "Intel Foundry Services Delays 18A Process to 2025",
@@ -184,7 +198,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["USA"],
         "affected_regions": ["North America", "Arizona", "Oregon"],
         "affected_ports": [],
-        "source_name": "Semiconductor Engineering",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/15",
     },
     {
         "title": "Earthquake in Hualien Disrupts Taiwan Advanced Packaging",
@@ -194,7 +209,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Taiwan"],
         "affected_regions": ["East Asia", "Hualien", "Taoyuan", "Kaohsiung"],
         "affected_ports": ["Taichung", "Kaohsiung"],
-        "source_name": "Taipei Times",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/16",
     },
     {
         "title": "EU Chips Act Funding Approved for European Fabs",
@@ -204,7 +220,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["France", "Germany", "Italy"],
         "affected_regions": ["Europe", "Crolles", "Dresden", "Catania"],
         "affected_ports": ["Marseille", "Hamburg", "Rotterdam", "Gioia Tauro"],
-        "source_name": "EU Observer",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/17",
     },
     {
         "title": "Hurricane Beryl Threatens Gulf Coast Chemical Plants",
@@ -214,7 +231,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["USA"],
         "affected_regions": ["North America", "Texas Gulf Coast"],
         "affected_ports": ["Houston", "Corpus Christi", "Beaumont"],
-        "source_name": "Houston Chronicle",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/18",
     },
     {
         "title": "China Anti-Dumping Probe on US/EU/Japan Polyimide",
@@ -224,7 +242,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["China", "USA", "Japan", "Taiwan"],
         "affected_regions": ["East Asia", "North America", "Europe"],
         "affected_ports": ["Shanghai", "Tokyo", "Los Angeles", "Rotterdam"],
-        "source_name": "Global Times",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/19",
     },
     {
         "title": "Micron Hiroshima Fab Expansion On Track for 2025",
@@ -234,7 +253,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Japan"],
         "affected_regions": ["East Asia", "Hiroshima"],
         "affected_ports": ["Hiroshima", "Kobe"],
-        "source_name": "Nikkei Asian Review",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/20",
     },
     {
         "title": "Red Sea Crisis Extends Cape Route Transit to 35 Days",
@@ -244,7 +264,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Egypt", "Yemen"],
         "affected_regions": ["Middle East", "Global Trade Routes"],
         "affected_ports": ["Suez", "Jebel Ali", "Singapore", "Rotterdam", "Antwerp"],
-        "source_name": "Loadstar",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/21",
     },
     {
         "title": "SK Hynix Mass Production of HBM3E Begins",
@@ -254,7 +275,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["South Korea"],
         "affected_regions": ["East Asia", "Icheon", "Cheongju"],
         "affected_ports": ["Incheon", "Busan"],
-        "source_name": "Korea Herald",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/22",
     },
     {
         "title": "US CHIPS Act Funding Awards for Arizona Fabs",
@@ -264,7 +286,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["USA"],
         "affected_regions": ["North America", "Arizona"],
         "affected_ports": ["Los Angeles", "Long Beach"],
-        "source_name": "Commerce.gov",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/23",
     },
     {
         "title": "Drought in Sichuan Cuts Hydropower for Silicon Production",
@@ -274,7 +297,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["China"],
         "affected_regions": ["East Asia", "Sichuan", "Yunnan"],
         "affected_ports": ["Chongqing", "Shanghai"],
-        "source_name": "China Daily",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/24",
     },
     {
         "title": "Philippines Typhoon Season Disrupts Automotive Electronics",
@@ -284,7 +308,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Philippines"],
         "affected_regions": ["Southeast Asia", "Calabarzon"],
         "affected_ports": ["Manila", "Subic", "Batangas"],
-        "source_name": "Philippine Star",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/25",
     },
     {
         "title": "Mexico Nearshoring Boom Strains Border Logistics",
@@ -294,7 +319,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Mexico", "USA"],
         "affected_regions": ["North America", "Bajio", "Border Region"],
         "affected_ports": ["Manzanillo", "Lazaro Cardenas", "Laredo", "El Paso"],
-        "source_name": "Mexico Business News",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/26",
     },
     {
         "title": "ASML EUV Lithography Tool Delays Impact 3nm Ramp",
@@ -304,7 +330,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Netherlands"],
         "affected_regions": ["Europe", "Veldhoven"],
         "affected_ports": ["Rotterdam", "Amsterdam"],
-        "source_name": "ASML Investor Relations",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/27",
     },
     {
         "title": "Global Foundry Utilization Hits 95% Amid AI Demand",
@@ -314,7 +341,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Taiwan", "South Korea", "China", "USA", "Germany", "Singapore"],
         "affected_regions": ["Global"],
         "affected_ports": [],
-        "source_name": "TrendForce",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/28",
     },
     {
         "title": "Indonesia Bans Raw Nickel Ore Exports to Boost Domestic Processing",
@@ -324,7 +352,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Indonesia"],
         "affected_regions": ["Southeast Asia", "Sulawesi", "Morowali"],
         "affected_ports": ["Makassar", "Kendari"],
-        "source_name": "Jakarta Post",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/29",
     },
     {
         "title": "Cyberattack on Major Logistics Provider Disrupts Tracking",
@@ -334,7 +363,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Germany", "Global"],
         "affected_regions": ["Global"],
         "affected_ports": ["Hamburg", "Rotterdam", "Singapore", "Los Angeles"],
-        "source_name": "Computer Weekly",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/30",
     },
     {
         "title": "Japan Restricts 23 Chip Materials Exports to China",
@@ -344,7 +374,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Japan", "China"],
         "affected_regions": ["East Asia"],
         "affected_ports": ["Tokyo", "Yokohama", "Shanghai", "Ningbo"],
-        "source_name": "Nikkei",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/31",
     },
     {
         "title": "Vietnam Port Congestion at Cai Mep Adds 2 Week Delay",
@@ -354,7 +385,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Vietnam"],
         "affected_regions": ["Southeast Asia", "Ba Ria-Vung Tau"],
         "affected_ports": ["Cai Mep", "Hai Phong"],
-        "source_name": "Vietnam Maritime News",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/32",
     },
     {
         "title": "European Gas Price Spike Threatens Polysilicon Production",
@@ -364,7 +396,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Germany", "USA"],
         "affected_regions": ["Europe", "North America", "Bavaria", "Michigan"],
         "affected_ports": ["Hamburg", "Detroit"],
-        "source_name": "PV Magazine",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/33",
     },
     {
         "title": "Malaysia Implements Targeted Diesel Subsidy Rationalization",
@@ -374,7 +407,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Malaysia"],
         "affected_regions": ["Southeast Asia", "Penang", "Kulim", "Kedah"],
         "affected_ports": ["Penang", "Port Klang"],
-        "source_name": "The Star Malaysia",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/34",
     },
     {
         "title": "Taiwan Water Shortage Threatens Chip Fab Operations",
@@ -384,7 +418,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Taiwan"],
         "affected_regions": ["East Asia", "Hsinchu", "Taichung", "Tainan"],
         "affected_ports": ["Taichung", "Kaohsiung"],
-        "source_name": "Central News Agency Taiwan",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/35",
     },
     {
         "title": "US Expands Entity List to 42 Chinese Semiconductor Firms",
@@ -394,7 +429,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["USA", "China"],
         "affected_regions": ["East Asia", "North America"],
         "affected_ports": [],
-        "source_name": "Federal Register",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/36",
     },
     {
         "title": "India-Taiwan Semiconductor Partnership Announced",
@@ -404,7 +440,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["India", "Taiwan"],
         "affected_regions": ["South Asia", "East Asia", "Gujarat", "Hsinchu"],
         "affected_ports": ["Mundra", "Taichung"],
-        "source_name": "PIB India",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/37",
     },
     {
         "title": "Hurricane Season 2024: Gulf Coast Petrochemical Risk Elevated",
@@ -414,7 +451,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["USA"],
         "affected_regions": ["North America", "Gulf Coast", "Texas", "Louisiana"],
         "affected_ports": ["Houston", "Corpus Christi", "New Orleans", "Beaumont"],
-        "source_name": "NOAA Climate Prediction Center",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/38",
     },
     {
         "title": "CXL Memory Standard Adoption Accelerates in Data Centers",
@@ -424,7 +462,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["USA", "Taiwan", "China"],
         "affected_regions": ["North America", "East Asia"],
         "affected_ports": [],
-        "source_name": "EE Times",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/39",
     },
     {
         "title": "China Gallium/Germanium Export Controls Take Effect",
@@ -434,7 +473,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["China"],
         "affected_regions": ["East Asia", "Global Supply Chain"],
         "affected_ports": ["Shanghai", "Beijing"],
-        "source_name": "MOFCOM China",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/40",
     },
     {
         "title": "African Port Infrastructure Investment Reduces Transit Times",
@@ -444,7 +484,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Kenya", "Tanzania", "Nigeria"],
         "affected_regions": ["Africa", "East Africa", "West Africa"],
         "affected_ports": ["Mombasa", "Dar es Salaam", "Lagos", "Apapa"],
-        "source_name": "African Business Magazine",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/41",
     },
     {
         "title": "South Korea K-Chips Act Tax Credits Boost Domestic Investment",
@@ -454,7 +495,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["South Korea"],
         "affected_regions": ["East Asia", "Gyeonggi", "Chungcheong"],
         "affected_ports": ["Pyeongtaek", "Cheongju", "Busan"],
-        "source_name": "Korea JoongAng Daily",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/42",
     },
     {
         "title": "Container Spot Rates Asia-US West Coast Surge 200%",
@@ -464,7 +506,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["China", "USA"],
         "affected_regions": ["East Asia", "North America", "Transpacific"],
         "affected_ports": ["Shanghai", "Ningbo", "Los Angeles", "Long Beach", "Oakland"],
-        "source_name": "Drewry Shipping Consultants",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/43",
     },
     {
         "title": "Intel Ohio Fab Groundbreaking Delayed to 2025",
@@ -474,7 +517,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["USA"],
         "affected_regions": ["North America", "Ohio"],
         "affected_ports": [],
-        "source_name": "Intel Newsroom",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/44",
     },
     {
         "title": "Renesas Acquires Altium for PCB Design Integration",
@@ -484,7 +528,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Japan", "Australia"],
         "affected_regions": ["East Asia", "Oceania"],
         "affected_ports": [],
-        "source_name": "Renesas Press Release",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/45",
     },
     {
         "title": "Global Semiconductor Inventory Normalizes to 4.2 Months",
@@ -494,7 +539,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Global"],
         "affected_regions": ["Global"],
         "affected_ports": [],
-        "source_name": "SIA Databook",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/46",
     },
     {
         "title": "European Customs Delays for Dual-Use Electronics Components",
@@ -504,7 +550,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Germany", "Netherlands", "France"],
         "affected_regions": ["Europe"],
         "affected_ports": ["Frankfurt", "Amsterdam", "Paris", "Rotterdam"],
-        "source_name": "EU Official Journal",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/47",
     },
     {
         "title": "Subsea Cable Cuts Disrupt Asia-Europe Financial/Trade Data",
@@ -514,7 +561,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Egypt", "Yemen", "Global"],
         "affected_regions": ["Middle East", "Global Digital Infrastructure"],
         "affected_ports": [],
-        "source_name": "SubTel Forum",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/48",
     },
     {
         "title": "Mexico Electricity Reform Threatens Manufacturing Power Supply",
@@ -524,7 +572,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Mexico"],
         "affected_regions": ["North America", "Bajio", "Northeast Mexico"],
         "affected_ports": ["Manzanillo", "Altamira"],
-        "source_name": "Bloomberg Linea",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/49",
     },
     {
         "title": "AI Server Demand Drives 40% PCB Price Increase",
@@ -534,7 +583,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Taiwan", "China", "South Korea"],
         "affected_regions": ["East Asia"],
         "affected_ports": ["Taichung", "Kaohsiung", "Shanghai", "Incheon"],
-        "source_name": "DigiTimes",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/50",
     },
     {
         "title": "Greenland Rare Earth Project Advances to Feasibility",
@@ -544,7 +594,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Greenland", "Denmark"],
         "affected_regions": ["Arctic", "Europe"],
         "affected_ports": ["Nuuk"],
-        "source_name": "Mining.com",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/51",
     },
     {
         "title": "TSMC CoWoS Capacity Expansion on Track for 2025",
@@ -554,7 +605,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Taiwan"],
         "affected_regions": ["East Asia", "Miaoli", "Taichung"],
         "affected_ports": ["Taichung", "Kaohsiung"],
-        "source_name": "TSMC Investor Conference",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/52",
     },
     {
         "title": "Global Foundry Capex Hits Record $150B in 2024",
@@ -564,7 +616,8 @@ SYNTHETIC_NEWS: Final[list[dict[str, Any]]] = [
         "affected_countries": ["Global"],
         "affected_regions": ["Global"],
         "affected_ports": [],
-        "source_name": "SEMI Industry Statistics",
+        "source_name": "Simulated scenario library",
+        "source_url": "simulated://scenario/53",
     },
 ]
 
@@ -578,7 +631,7 @@ def generate_synthetic_news(count: int = DEFAULT_NEWS_COUNT) -> list[NewsEvent]:
     """Generate synthetic supply chain disruption news events.
 
     Args:
-        count: Number of news events to generate (max 50).
+        count: Number of news events to generate (max 53).
 
     Returns:
         List of NewsEvent objects with synthetic data.
@@ -603,7 +656,7 @@ def generate_synthetic_news(count: int = DEFAULT_NEWS_COUNT) -> list[NewsEvent]:
             affected_regions=news_item["affected_regions"],
             affected_ports=news_item["affected_ports"],
             published_at=published_at,
-            source_url=f"https://example.com/synthetic-news/{i+1}",
+            source_url=news_item.get("source_url", f"simulated://scenario/{i+1}"),
             source_name=news_item["source_name"],
             relevance_score=1.0,  # Synthetic data is fully relevant
             extracted_at=base_time,
