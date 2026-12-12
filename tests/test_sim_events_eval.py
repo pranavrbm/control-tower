@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
+import pandas as pd
 import pytest
 
 from dashboard.app import compute_kpi_metrics
@@ -17,6 +18,7 @@ from eval.benchmark import run_benchmark
 from events.bus import ControlTowerEvent, InMemoryEventBus, get_event_bus
 from sim.simulator import (
     OrderDisruptionSimulator,
+    _load_test_order_indices,
     generate_events,
     run_simulation,
 )
@@ -186,6 +188,43 @@ class TestInMemoryEventBus:
 class TestOrderDisruptionSimulator:
     """Tests for the Disruption Simulator."""
 
+    def test_load_test_order_indices(self) -> None:
+        """Test loading order indices from test.parquet."""
+        indices = _load_test_order_indices(seed=42, max_orders=20)
+        assert len(indices) == 20
+        # All should be valid integer strings
+        for idx in indices:
+            assert idx.isdigit()
+            # Just verify they are valid non-negative integers (actual range depends on parquet size)
+            assert int(idx) >= 0
+
+    def test_load_test_order_indices_deterministic(self) -> None:
+        """Test that loading order indices is deterministic with seed."""
+        indices1 = _load_test_order_indices(seed=42, max_orders=10)
+        indices2 = _load_test_order_indices(seed=42, max_orders=10)
+        assert indices1 == indices2
+
+    def test_load_test_order_indices_different_seeds(self) -> None:
+        """Test that different seeds produce different order indices."""
+        indices1 = _load_test_order_indices(seed=42, max_orders=10)
+        indices2 = _load_test_order_indices(seed=123, max_orders=10)
+        # Should have different sets
+        assert set(indices1) != set(indices2)
+
+    def test_generated_order_ids_exist_in_parquet(self) -> None:
+        """Test that every generated order ID exists in test.parquet."""
+        events = generate_events(count=10, seed=42)
+        # Load test.parquet to verify
+        parquet_path = Path("data/processed/test.parquet")
+        if parquet_path.exists():
+            df = pd.read_parquet(parquet_path)
+            max_index = len(df) - 1
+            for event in events:
+                order_id = event.order_id
+                assert order_id.isdigit(), f"Order ID {order_id} should be numeric string"
+                idx = int(order_id)
+                assert 0 <= idx <= max_index, f"Order ID {order_id} out of range (0-{max_index})"
+
     def test_generate_events_deterministic(self) -> None:
         """Test that event generation is deterministic with seed."""
         events1 = generate_events(count=5, seed=42)
@@ -208,7 +247,7 @@ class TestOrderDisruptionSimulator:
 
     def test_generate_events_fallback_orders(self) -> None:
         """Test generation works with synthetic fallback orders."""
-        events = generate_events(count=3, seed=42)
+        events = generate_events(count=3, seed=42, force_synthetic=True)
         assert len(events) == 3
         for event in events:
             assert event.event_type == "order.disrupted"

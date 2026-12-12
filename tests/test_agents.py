@@ -21,7 +21,12 @@ from agents.graph import (
     run_workflow,
     trace_workflow,
 )
+
+# ============================================================================
+# Helper classes for inline mocks
+# ============================================================================
 from agents.nodes import (
+    _build_news_query,
     approval_gate_node,
     executor_node,
     investigator_node,
@@ -42,11 +47,9 @@ from schemas import (
     Plan,
     PlanStatus,
     RiskResult,
+    ShapDriver,
 )
 
-# ============================================================================
-# Helper classes for inline mocks
-# ============================================================================
 
 class RootCauseSummary(BaseModel):
     """Schema for LLM root cause summary response."""
@@ -336,6 +339,135 @@ class TestInvestigatorNode:
 
             assert result["news_events"] == []
             assert "root_cause_summary" in result
+
+    @pytest.mark.asyncio
+    async def test_investigator_node_only_risk_increasing_drivers(self, high_risk_state: ControlTowerState) -> None:
+        """Test investigator_node uses only risk-increasing (positive SHAP) drivers in query."""
+        # Update state with mixed SHAP drivers (positive and negative)
+        high_risk_state["risk_result"] = RiskResult(
+            order_id=0,
+            probability=0.85,
+            anomaly_score=-1.2,
+            top_3_shap_reasons=[
+                "shipping_mode_Standard increases late delivery risk (SHAP: 0.150)",
+                "origin_country_China increases late delivery risk (SHAP: 0.120)",
+                "quantity decreases late delivery risk (SHAP: -0.080)",
+            ],
+            shap_drivers=[
+                ShapDriver(feature_name="shipping_mode_Standard", shap_value=0.150, direction="increases"),
+                ShapDriver(feature_name="origin_country_China", shap_value=0.120, direction="increases"),
+                ShapDriver(feature_name="quantity", shap_value=-0.080, direction="decreases"),
+            ],
+        )
+
+        with patch("agents.nodes.search_news") as mock_search, \
+             patch("agents.nodes.complete_json") as mock_complete:
+
+            mock_search.return_value = [_create_default_news_event()]
+            mock_complete.return_value = RootCauseSummary(summary="Test summary")
+
+            await investigator_node(high_risk_state)
+
+            # Verify search was called with only risk-increasing drivers
+            assert mock_search.called
+            call_args = mock_search.call_args
+            query = call_args.kwargs.get("query", "") if call_args.kwargs else call_args.args[0]
+            # Should include region, category, and only positive drivers
+            assert "East Asia" in query
+            assert "Semiconductors" in query
+            assert "shipping_mode_Standard" in query
+            assert "origin_country_China" in query
+            # Should NOT include negative driver
+            assert "quantity" not in query or "decreases" not in query.lower()
+
+    @pytest.mark.asyncio
+    async def test_investigator_node_no_risk_increasing_drivers(self, high_risk_state: ControlTowerState) -> None:
+        """Test investigator_node uses only region and category when no risk-increasing drivers."""
+        # Update state with only risk-decreasing drivers
+        high_risk_state["risk_result"] = RiskResult(
+            order_id=0,
+            probability=0.85,
+            anomaly_score=-1.2,
+            top_3_shap_reasons=[
+                "shipping_mode_Express decreases late delivery risk (SHAP: -0.100)",
+                "origin_country_USA decreases late delivery risk (SHAP: -0.050)",
+            ],
+            shap_drivers=[
+                ShapDriver(feature_name="shipping_mode_Express", shap_value=-0.100, direction="decreases"),
+                ShapDriver(feature_name="origin_country_USA", shap_value=-0.050, direction="decreases"),
+            ],
+        )
+
+        with patch("agents.nodes.search_news") as mock_search, \
+             patch("agents.nodes.complete_json") as mock_complete:
+
+            mock_search.return_value = [_create_default_news_event()]
+            mock_complete.return_value = RootCauseSummary(summary="Test summary")
+
+            await investigator_node(high_risk_state)
+
+            # Verify search was called with only region and category
+            assert mock_search.called
+            call_args = mock_search.call_args
+            query = call_args.kwargs.get("query", "") if call_args.kwargs else call_args.args[0]
+            assert "East Asia" in query
+            assert "Semiconductors" in query
+            # Should not include any SHAP feature names since all are negative
+            assert "shipping_mode_Express" not in query
+            assert "origin_country_USA" not in query
+
+
+class TestBuildNewsQuery:
+    """Tests for the _build_news_query helper function."""
+
+    def test_build_news_query_with_positive_drivers(self) -> None:
+        """Test query building with risk-increasing drivers."""
+        drivers = [
+            ShapDriver(feature_name="shipping_mode_Standard", shap_value=0.150, direction="increases"),
+            ShapDriver(feature_name="origin_country_China", shap_value=0.120, direction="increases"),
+            ShapDriver(feature_name="quantity", shap_value=-0.080, direction="decreases"),
+        ]
+
+        query = _build_news_query("East Asia", "Semiconductors", drivers)
+
+        assert "supply chain disruption East Asia Semiconductors" in query
+        assert "shipping_mode_Standard" in query
+        assert "origin_country_China" in query
+        assert "quantity" not in query
+
+    def test_build_news_query_with_only_negative_drivers(self) -> None:
+        """Test query building when all drivers decrease risk."""
+        drivers = [
+            ShapDriver(feature_name="shipping_mode_Express", shap_value=-0.100, direction="decreases"),
+            ShapDriver(feature_name="origin_country_USA", shap_value=-0.050, direction="decreases"),
+        ]
+
+        query = _build_news_query("North America", "Connectors", drivers)
+
+        # Should only have region and category
+        assert query == "supply chain disruption North America Connectors"
+
+    def test_build_news_query_with_empty_drivers(self) -> None:
+        """Test query building with no drivers."""
+        query = _build_news_query("Europe", "Sensors", [])
+
+        assert query == "supply chain disruption Europe Sensors"
+
+    def test_build_news_query_limits_to_two_drivers(self) -> None:
+        """Test that query includes at most 2 risk-increasing drivers."""
+        drivers = [
+            ShapDriver(feature_name="driver1", shap_value=0.150, direction="increases"),
+            ShapDriver(feature_name="driver2", shap_value=0.120, direction="increases"),
+            ShapDriver(feature_name="driver3", shap_value=0.100, direction="increases"),
+            ShapDriver(feature_name="driver4", shap_value=0.080, direction="increases"),
+        ]
+
+        query = _build_news_query("East Asia", "Semiconductors", drivers)
+
+        assert "driver1" in query
+        assert "driver2" in query
+        assert "driver3" not in query
+        assert "driver4" not in query
 
 
 # ============================================================================

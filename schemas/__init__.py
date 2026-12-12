@@ -29,6 +29,17 @@ class Order(BaseModel):
         frozen = True
 
 
+class ShapDriver(BaseModel):
+    """A single SHAP driver with feature name, value, and direction."""
+
+    feature_name: str = Field(..., description="Short feature name (e.g., 'shipping mode second class')")
+    shap_value: float = Field(..., description="SHAP value (positive = increases risk, negative = decreases risk)")
+    direction: Literal["increases", "decreases"] = Field(..., description="Whether this feature increases or decreases late delivery risk")
+
+    class Config:
+        frozen = True
+
+
 class RiskResult(BaseModel):
     """Result of late delivery risk prediction."""
 
@@ -37,6 +48,10 @@ class RiskResult(BaseModel):
     anomaly_score: float = Field(..., description="Anomaly score from IsolationForest (lower = more anomalous)")
     top_3_shap_reasons: list[str] = Field(
         ..., min_length=1, max_length=3, description="Top 3 SHAP feature contributions as human-readable strings"
+    )
+    # Structured SHAP drivers for programmatic access
+    shap_drivers: list[ShapDriver] = Field(
+        default_factory=list, description="Top 3 SHAP drivers with structured data (feature name, value, direction)"
     )
 
     class Config:

@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import uuid4
 
+from langgraph.errors import GraphInterrupt
 from langgraph.types import interrupt
 from pydantic import BaseModel
 
@@ -32,6 +33,7 @@ from schemas import (
     MitigationOption,
     Plan,
     PlanStatus,
+    ShapDriver,
 )
 
 log = logging.getLogger(__name__)
@@ -141,6 +143,9 @@ async def monitor_node(state: ControlTowerState) -> ControlTowerState:
             risk_result.probability,
         )
 
+    except GraphInterrupt:
+        # Re-raise GraphInterrupt without error logging - this is expected control flow
+        raise
     except Exception as e:
         duration_ms = (time.perf_counter() - start_time) * 1000
         completed_at = datetime.now(UTC)
@@ -170,12 +175,41 @@ async def monitor_node(state: ControlTowerState) -> ControlTowerState:
     return state
 
 
+def _build_news_query(region: str, category: str, shap_drivers: list[ShapDriver]) -> str:
+    """Build a news search query from region, category, and positive SHAP drivers.
+
+    Only includes SHAP drivers that INCREASE late-delivery risk (positive SHAP value).
+    Uses short feature names (e.g., 'shipping mode second class'), never full sentences.
+
+    Args:
+        region: Order region (e.g., 'East Asia').
+        category: Product category (e.g., 'Semiconductors').
+        shap_drivers: List of structured SHAP drivers with feature_name, shap_value, direction.
+
+    Returns:
+        Search query string.
+    """
+    # Filter to only risk-increasing drivers (positive SHAP value)
+    risk_increasing_drivers = [
+        driver.feature_name
+        for driver in shap_drivers
+        if driver.direction == "increases" and driver.shap_value > 0
+    ]
+
+    query_parts = [f"supply chain disruption {region} {category}"]
+    if risk_increasing_drivers:
+        # Use up to 2 risk-increasing feature names
+        query_parts.extend(risk_increasing_drivers[:2])
+
+    return " ".join(query_parts)
+
+
 async def investigator_node(state: ControlTowerState) -> ControlTowerState:
     """Search disruption news and summarize root cause using LLM.
 
     Uses RAG to search for relevant news events based on the order's region,
-    category, and top SHAP reasons, then summarizes the root cause using
-    core/llm.py (complete_json or FakeLLM when configured).
+    category, and top SHAP reasons (only risk-increasing drivers), then summarizes
+    the root cause using core/llm.py (complete_json or FakeLLM when configured).
     """
     agent_name = "investigator"
     start_time = time.perf_counter()
@@ -188,6 +222,7 @@ async def investigator_node(state: ControlTowerState) -> ControlTowerState:
 
     region = order_details.get("region", "Unknown")
     category = order_details.get("category", "Unknown")
+    shap_drivers = risk_result.shap_drivers if risk_result else []
     shap_reasons = risk_result.top_3_shap_reasons if risk_result else []
 
     input_data = {
@@ -201,10 +236,8 @@ async def investigator_node(state: ControlTowerState) -> ControlTowerState:
     tokens_used = 0
 
     try:
-        # Build search query from region, category, and SHAP reasons
-        query_parts = [f"supply chain disruption {region} {category}"]
-        query_parts.extend(shap_reasons[:2])  # Use top 2 SHAP reasons
-        query = " ".join(query_parts)
+        # Build search query from region, category, and ONLY risk-increasing SHAP drivers
+        query = _build_news_query(region, category, shap_drivers)
 
         # Search for relevant news events
         news_events = search_news(query=query, region=region, k=5)
@@ -223,11 +256,18 @@ affecting the given order based on the retrieved news events and the ML model's 
 Focus on actionable insights linking the risk factors to external events.
 Return a concise summary (2-3 sentences) as plain text."""
 
+        # Include only risk-increasing drivers in the prompt for the LLM
+        risk_increasing_reasons = [
+            driver.feature_name
+            for driver in shap_drivers
+            if driver.direction == "increases" and driver.shap_value > 0
+        ]
+
         prompt = f"""Order ID: {order_id}
 Region: {region}
 Category: {category}
-Top Risk Factors (SHAP):
-{chr(10).join(f"- {r}" for r in shap_reasons)}
+Top Risk-Increasing Factors (SHAP):
+{chr(10).join(f"- {r}" for r in risk_increasing_reasons) if risk_increasing_reasons else "  (none - no risk-increasing drivers identified)"}
 
 Retrieved News Events:
 {news_context}
@@ -289,6 +329,9 @@ Provide a concise root cause summary linking the risk factors to external disrup
 
         log.info("Investigator node completed for order %s: found %d news events", order_id, len(news_events))
 
+    except GraphInterrupt:
+        # Re-raise GraphInterrupt without error logging - this is expected control flow
+        raise
     except Exception as e:
         duration_ms = (time.perf_counter() - start_time) * 1000
         completed_at = datetime.now(UTC)
@@ -527,6 +570,9 @@ async def planner_node(state: ControlTowerState) -> ControlTowerState:  # noqa: 
             plan.recommended_option_id,
         )
 
+    except GraphInterrupt:
+        # Re-raise GraphInterrupt without error logging - this is expected control flow
+        raise
     except Exception as e:
         duration_ms = (time.perf_counter() - start_time) * 1000
         completed_at = datetime.now(UTC)
@@ -682,6 +728,9 @@ async def approval_gate_node(state: ControlTowerState) -> ControlTowerState:
             approval_decision.decision,
         )
 
+    except GraphInterrupt:
+        # Re-raise GraphInterrupt without error logging - this is expected control flow
+        raise
     except Exception as e:
         duration_ms = (time.perf_counter() - start_time) * 1000
         completed_at = datetime.now(UTC)
@@ -737,15 +786,107 @@ async def executor_node(state: ControlTowerState) -> ControlTowerState:
     llm_calls = 0
     tokens_used = 0
 
-    # Verify plan is approved
-    if plan.status != PlanStatus.APPROVED:
-        error_msg = f"Plan {plan.plan_id} is not approved (status: {plan.status.value})"
-        log.error(error_msg)
+    try:
+        # Verify plan is approved
+        if plan.status != PlanStatus.APPROVED:
+            error_msg = f"Plan {plan.plan_id} is not approved (status: {plan.status.value})"
+            log.error(error_msg)
+
+            duration_ms = (time.perf_counter() - start_time) * 1000
+            completed_at = datetime.now(UTC)
+
+            output_data: dict[str, Any] = {"error": error_msg}
+            trace = _create_trace(
+                agent_name=agent_name,
+                run_id=run_id,
+                input_data=input_data,
+                output_data=output_data,
+                tools_used=tools_used,
+                llm_calls=llm_calls,
+                tokens_used=tokens_used,
+                status="error",
+                error_message=error_msg,
+                started_at=started_at,
+                completed_at=completed_at,
+                duration_ms=duration_ms,
+            )
+
+            state["traces"] = state.get("traces", []) + [trace]
+            return state
+
+        # Simulate dispatch execution
+        recommended_option = None
+        if plan.recommended_option_id:
+            for opt in plan.options:
+                if opt.action_id == plan.recommended_option_id:
+                    recommended_option = opt
+                    break
+
+        if not recommended_option and plan.options:
+            recommended_option = plan.options[0]
+
+        # Build execution summary
+        exec_desc = recommended_option.description if recommended_option else "none"
+        execution_summary = (
+            f"Executed plan {plan.plan_id} for order(s) {', '.join(plan.order_ids)}. "
+            f"Action: {recommended_option.action_type.value if recommended_option else 'none'}. "
+            f"Description: {exec_desc}. "
+            f"Estimated cost: ${plan.total_estimated_cost_usd:,.2f}. "
+            f"Estimated delay reduction: {plan.total_estimated_delay_reduction_days:.1f} days. "
+            f"Approved by: {approval_decision.decided_by if approval_decision else 'unknown'}. "
+            f"Dispatched at {datetime.now(UTC).isoformat()}."
+        )
+
+        # Update plan status (Plan is frozen, so use model_copy)
+        plan = plan.model_copy(update={
+            "status": PlanStatus.EXECUTED,
+            "updated_at": datetime.now(UTC),
+        })
 
         duration_ms = (time.perf_counter() - start_time) * 1000
         completed_at = datetime.now(UTC)
 
-        output_data: dict[str, Any] = {"error": error_msg}
+        output_data = {
+            "execution_summary": execution_summary,
+            "plan_status": plan.status.value,
+            "executed_option": {
+                "action_type": recommended_option.action_type.value,
+                "description": recommended_option.description,
+                "estimated_cost_usd": recommended_option.estimated_cost_usd,
+            } if recommended_option else None,
+        }
+
+        trace = _create_trace(
+            agent_name=agent_name,
+            run_id=run_id,
+            input_data=input_data,
+            output_data=output_data,
+            tools_used=tools_used,
+            llm_calls=llm_calls,
+            tokens_used=tokens_used,
+            status="success",
+            started_at=started_at,
+            completed_at=completed_at,
+            duration_ms=duration_ms,
+        )
+
+        state["plan"] = plan
+        state["execution_summary"] = execution_summary
+        state["traces"] = state.get("traces", []) + [trace]
+
+        log.info("Executor node completed for plan %s: %s", plan.plan_id, execution_summary)
+
+    except GraphInterrupt:
+        # Re-raise GraphInterrupt without error logging - this is expected control flow
+        raise
+    except Exception as e:
+        duration_ms = (time.perf_counter() - start_time) * 1000
+        completed_at = datetime.now(UTC)
+
+        error_msg = f"Executor node failed: {e}"
+        log.exception(error_msg)
+
+        output_data = {}
         trace = _create_trace(
             agent_name=agent_name,
             run_id=run_id,
@@ -762,69 +903,7 @@ async def executor_node(state: ControlTowerState) -> ControlTowerState:
         )
 
         state["traces"] = state.get("traces", []) + [trace]
-        return state
-
-    # Simulate dispatch execution
-    recommended_option = None
-    if plan.recommended_option_id:
-        for opt in plan.options:
-            if opt.action_id == plan.recommended_option_id:
-                recommended_option = opt
-                break
-
-    if not recommended_option and plan.options:
-        recommended_option = plan.options[0]
-
-    # Build execution summary
-    exec_desc = recommended_option.description if recommended_option else "none"
-    execution_summary = (
-        f"Executed plan {plan.plan_id} for order(s) {', '.join(plan.order_ids)}. "
-        f"Action: {recommended_option.action_type.value if recommended_option else 'none'}. "
-        f"Description: {exec_desc}. "
-        f"Estimated cost: ${plan.total_estimated_cost_usd:,.2f}. "
-        f"Estimated delay reduction: {plan.total_estimated_delay_reduction_days:.1f} days. "
-        f"Approved by: {approval_decision.decided_by if approval_decision else 'unknown'}. "
-        f"Dispatched at {datetime.now(UTC).isoformat()}."
-    )
-
-    # Update plan status (Plan is frozen, so use model_copy)
-    plan = plan.model_copy(update={
-        "status": PlanStatus.EXECUTED,
-        "updated_at": datetime.now(UTC),
-    })
-
-    duration_ms = (time.perf_counter() - start_time) * 1000
-    completed_at = datetime.now(UTC)
-
-    output_data = {
-        "execution_summary": execution_summary,
-        "plan_status": plan.status.value,
-        "executed_option": {
-            "action_type": recommended_option.action_type.value,
-            "description": recommended_option.description,
-            "estimated_cost_usd": recommended_option.estimated_cost_usd,
-        } if recommended_option else None,
-    }
-
-    trace = _create_trace(
-        agent_name=agent_name,
-        run_id=run_id,
-        input_data=input_data,
-        output_data=output_data,
-        tools_used=tools_used,
-        llm_calls=llm_calls,
-        tokens_used=tokens_used,
-        status="success",
-        started_at=started_at,
-        completed_at=completed_at,
-        duration_ms=duration_ms,
-    )
-
-    state["plan"] = plan
-    state["execution_summary"] = execution_summary
-    state["traces"] = state.get("traces", []) + [trace]
-
-    log.info("Executor node completed for plan %s: %s", plan.plan_id, execution_summary)
+        raise
 
     return state
 

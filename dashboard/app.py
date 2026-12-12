@@ -166,14 +166,27 @@ def render_approval_queue(workflows: list[dict[str, Any]], client: httpx.AsyncCl
                     st.write(f"**Risk Probability:** {rr.get('probability', 0):.1%}")
                     st.write(f"**Anomaly Score:** {rr.get('anomaly_score', 0):.3f}")
 
-                    if rr.get("top_3_shap_reasons"):
-                        st.write("**Top SHAP Drivers:**")
+                    # Display structured SHAP drivers if available
+                    if rr.get("shap_drivers"):
+                        st.write("**SHAP Drivers:**")
+                        for driver in rr["shap_drivers"]:
+                            direction_icon = "🔴" if driver.get("direction") == "increases" else "🟢"
+                            st.write(f"  {direction_icon} {driver.get('feature_name')}: {driver.get('shap_value', 0):.3f} ({driver.get('direction')})")
+                    elif rr.get("top_3_shap_reasons"):
+                        st.write("**Top SHAP Drivers (legacy):**")
                         for reason in rr["top_3_shap_reasons"]:
                             st.write(f"  - {reason}")
 
                 if detail.get("root_cause_summary"):
                     st.write("**Root Cause Summary:**")
                     st.write(detail["root_cause_summary"])
+
+                # Display retrieved news events
+                if detail.get("news_events"):
+                    st.write("**Retrieved News Events:**")
+                    for event in detail["news_events"]:
+                        st.write(f"  - **{event.get('title', 'N/A')}** ({event.get('event_type', 'N/A')}, {event.get('severity', 'N/A')})")
+                        st.write(f"    {event.get('summary', 'N/A')[:200]}...")
 
                 if detail.get("plan"):
                     plan = detail["plan"]
@@ -279,12 +292,48 @@ def render_workflow_inspector(workflows: list[dict[str, Any]], client: httpx.Asy
         if detail.get("risk_result"):
             rr = detail["risk_result"]
             st.write("**Risk Probability:**", f"{rr.get('probability', 0):.1%}")
+            st.write("**Anomaly Score:**", f"{rr.get('anomaly_score', 0):.3f}")
+
+            # Display structured SHAP drivers if available
+            if rr.get("shap_drivers"):
+                st.write("**SHAP Drivers:**")
+                for driver in rr["shap_drivers"]:
+                    direction_icon = "🔴" if driver.get("direction") == "increases" else "🟢"
+                    st.write(f"  {direction_icon} {driver.get('feature_name')}: {driver.get('shap_value', 0):.3f} ({driver.get('direction')})")
+            elif rr.get("top_3_shap_reasons"):
+                st.write("**Top SHAP Drivers (legacy):**")
+                for reason in rr["top_3_shap_reasons"]:
+                    st.write(f"  - {reason}")
+
+        if detail.get("root_cause_summary"):
+            st.write("**Root Cause Summary:**")
+            st.write(detail["root_cause_summary"])
+
+        # Display retrieved news events
+        if detail.get("news_events"):
+            st.write("**Retrieved News Events:**")
+            for event in detail["news_events"]:
+                st.write(f"  - **{event.get('title', 'N/A')}** ({event.get('event_type', 'N/A')}, {event.get('severity', 'N/A')})")
+                st.write(f"    {event.get('summary', 'N/A')[:200]}...")
 
         if detail.get("plan"):
             plan = detail["plan"]
             st.write("**Plan Status:**", plan.get("status", "N/A"))
             st.write("**Total Cost:**", f"${plan.get('total_estimated_cost_usd', 0):,.2f}")
             st.write("**Delay Reduction:**", f"{plan.get('total_estimated_delay_reduction_days', 0):.1f} days")
+
+            if plan.get("options"):
+                st.write("**Mitigation Options:**")
+                options_df = []
+                for opt in plan["options"]:
+                    options_df.append({
+                        "Action": opt.get("action_type", "N/A"),
+                        "Description": opt.get("description", "N/A"),
+                        "Cost (USD)": f"${opt.get('estimated_cost_usd', 0):,.0f}",
+                        "Delay Reduction (days)": f"{opt.get('estimated_delay_reduction_days', 0):.1f}",
+                        "Confidence": f"{opt.get('confidence', 0):.0%}",
+                    })
+                st.dataframe(options_df, use_container_width=True, hide_index=True)
 
         if detail.get("execution_summary"):
             st.write("**Execution Summary:**")

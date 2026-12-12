@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 import joblib
 import numpy as np
@@ -16,7 +16,7 @@ import shap
 import xgboost as xgb
 
 from ml.data import FEATURE_COLUMNS, drop_leakage_columns, engineer_features, load_raw_data
-from schemas import RiskResult
+from schemas import RiskResult, ShapDriver
 
 log = logging.getLogger(__name__)
 
@@ -131,6 +131,7 @@ def predict_risk(order_id: int | str) -> RiskResult:
 
     # SHAP values for explanation (with fallback)
     top_reasons: list[str] = []
+    shap_drivers: list[ShapDriver] = []
     if shap_explainer is not None:
         try:
             shap_values = shap_explainer.shap_values(X)
@@ -139,9 +140,10 @@ def predict_risk(order_id: int | str) -> RiskResult:
 
             for idx in top_indices:
                 feature_name = feature_names[idx]
-                shap_val = shap_vals[idx]
-                direction = "increases" if shap_val > 0 else "decreases"
+                shap_val = float(shap_vals[idx])
+                direction: Literal["increases", "decreases"] = "increases" if shap_val > 0 else "decreases"
                 top_reasons.append(f"{feature_name} {direction} late delivery risk (SHAP: {shap_val:.3f})")
+                shap_drivers.append(ShapDriver(feature_name=feature_name, shap_value=shap_val, direction=direction))
         except Exception as e:
             log.warning("SHAP explanation failed, using fallback: %s", e)
 
@@ -152,16 +154,20 @@ def predict_risk(order_id: int | str) -> RiskResult:
         # Map to feature names
         for feat_name, importance in sorted(importance_dict.items(), key=lambda x: x[1], reverse=True)[:3]:
             top_reasons.append(f"{feat_name} contributes to late delivery risk (gain: {importance:.3f})")
+            # For fallback, we don't have SHAP values, so use importance as proxy
+            shap_drivers.append(ShapDriver(feature_name=feat_name, shap_value=float(importance), direction="increases"))
 
     # Ensure we have at least one reason
     if not top_reasons:
         top_reasons = ["Model prediction based on all features"]
+        shap_drivers = [ShapDriver(feature_name="all_features", shap_value=0.0, direction="increases")]
 
     return RiskResult(
         order_id=order_id,
         probability=probability,
         anomaly_score=anomaly_score,
         top_3_shap_reasons=top_reasons,
+        shap_drivers=shap_drivers,
     )
 
 

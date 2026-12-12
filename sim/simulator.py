@@ -144,8 +144,40 @@ SYNTHETIC_ORDERS: list[dict[str, Any]] = [
 ]
 
 
-def _load_orders_from_parquet() -> list[dict[str, Any]] | None:
+def _load_test_order_indices(seed: int = 42, max_orders: int = 100) -> list[str]:
+    """Load available order indices from test.parquet as strings.
+
+    Args:
+        seed: Random seed for reproducible sampling.
+        max_orders: Maximum number of order indices to return.
+
+    Returns:
+        List of order indices as strings, deterministically sampled.
+    """
+    parquet_path = Path("data/processed/test.parquet")
+    if not parquet_path.exists():
+        return []
+
+    try:
+        df = pd.read_parquet(parquet_path)
+        # Use row indices as order IDs (as strings)
+        all_indices = [str(i) for i in range(len(df))]
+        # Deterministic sampling using seed
+        rng = random.Random(seed)
+        sampled_count = min(max_orders, len(all_indices))
+        sampled_indices = rng.sample(all_indices, k=sampled_count)
+        return sampled_indices
+    except Exception as e:
+        log.warning("Failed to load order indices from parquet: %s", e)
+        return []
+
+
+def _load_orders_from_parquet(seed: int = 42, max_orders: int = 20) -> list[dict[str, Any]] | None:
     """Load orders from processed test parquet file.
+
+    Args:
+        seed: Random seed for reproducible sampling.
+        max_orders: Maximum number of orders to load.
 
     Returns:
         List of order dictionaries or None if file not found.
@@ -156,9 +188,14 @@ def _load_orders_from_parquet() -> list[dict[str, Any]] | None:
 
     try:
         df = pd.read_parquet(parquet_path)
-        # Take first N rows and convert to dict
+        # Deterministic sampling of row indices
+        rng = random.Random(seed)
+        max_rows = min(max_orders, len(df))
+        sampled_indices = rng.sample(range(len(df)), k=max_rows)
+
         orders = []
-        for idx, row in df.head(20).iterrows():
+        for idx in sampled_indices:
+            row = df.iloc[idx]
             orders.append(
                 {
                     "order_id": str(idx),
@@ -178,11 +215,11 @@ def _load_orders_from_parquet() -> list[dict[str, Any]] | None:
         return None
 
 
-def _get_orders(force_synthetic: bool = False) -> list[dict[str, Any]]:
-    """Get orders from parquet or fallback to synthetic."""
+def _get_orders(force_synthetic: bool = False, seed: int = 42) -> list[dict[str, Any]]:
+    """Get orders from parquet (sampled) or fallback to synthetic."""
     if force_synthetic:
         return SYNTHETIC_ORDERS
-    orders = _load_orders_from_parquet()
+    orders = _load_orders_from_parquet(seed=seed)
     if orders is not None:
         return orders
     return SYNTHETIC_ORDERS
@@ -264,7 +301,7 @@ def _generate_disruption_event(
     )
 
 
-def generate_events(count: int = 5, seed: int = 42, force_synthetic: bool = True) -> list[ControlTowerEvent]:
+def generate_events(count: int = 5, seed: int = 42, force_synthetic: bool = False) -> list[ControlTowerEvent]:
     """Generate a list of disruption events.
 
     Args:
@@ -275,7 +312,7 @@ def generate_events(count: int = 5, seed: int = 42, force_synthetic: bool = True
     Returns:
         List of ControlTowerEvent objects.
     """
-    orders = _get_orders(force_synthetic=force_synthetic)
+    orders = _get_orders(force_synthetic=force_synthetic, seed=seed)
     scenarios: list[DisruptionScenario] = ["port_congestion", "supplier_outage", "carrier_delay", "customs_hold"]
 
     rng = random.Random(seed)
@@ -295,7 +332,7 @@ def generate_events(count: int = 5, seed: int = 42, force_synthetic: bool = True
 class OrderDisruptionSimulator:
     """Simulator for generating and publishing disruption events."""
 
-    def __init__(self, bus: InMemoryEventBus | None = None, seed: int = 42, force_synthetic: bool = True) -> None:
+    def __init__(self, bus: InMemoryEventBus | None = None, seed: int = 42, force_synthetic: bool = False) -> None:
         """Initialize the simulator.
 
         Args:
@@ -306,7 +343,7 @@ class OrderDisruptionSimulator:
         self._bus = bus or get_event_bus()
         self._seed = seed
         self._force_synthetic = force_synthetic
-        self._orders = _get_orders(force_synthetic=force_synthetic)
+        self._orders = _get_orders(force_synthetic=force_synthetic, seed=seed)
 
     def generate_events(self, count: int = 5) -> list[ControlTowerEvent]:
         """Generate disruption events without publishing.
@@ -403,7 +440,8 @@ async def run_simulation(
     trigger_workflows: bool = False,
     use_fake_llm: bool = True,
     bus: InMemoryEventBus | None = None,
-    force_synthetic: bool = True,
+    force_synthetic: bool = False,
+    seed: int = 42,
 ) -> list[dict[str, Any]]:
     """Convenience function to run simulation with default simulator.
 
@@ -413,11 +451,12 @@ async def run_simulation(
         use_fake_llm: Whether to use FakeLLM for workflows.
         bus: Optional event bus override.
         force_synthetic: If True, use synthetic orders for deterministic testing.
+        seed: Random seed for deterministic generation.
 
     Returns:
         List of result dictionaries.
     """
-    simulator = OrderDisruptionSimulator(bus=bus, force_synthetic=force_synthetic)
+    simulator = OrderDisruptionSimulator(bus=bus, force_synthetic=force_synthetic, seed=seed)
     return await simulator.run_simulation(
         count=count,
         trigger_workflows=trigger_workflows,
