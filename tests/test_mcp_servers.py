@@ -381,7 +381,7 @@ class TestEstimateMitigationCost:
     @patch("mcp_servers.supply_chain_server.get_order_details")
     @patch("mcp_servers.supply_chain_server.get_supplier_by_id")
     def test_estimate_alternate_supplier(self, mock_get_supplier: MagicMock, mock_get_order: MagicMock) -> None:
-        """Test alternate_supplier cost estimation."""
+        """Test alternate_supplier cost estimation using centralized assumptions."""
         mock_get_order.return_value = {
             "order_id": "123",
             "sales": 10000.0,
@@ -403,9 +403,13 @@ class TestEstimateMitigationCost:
         result = estimate_mitigation_cost("123", "alternate_supplier", supplier_id="SUP-EAS-001")
 
         assert result["action_type"] == "alternate_supplier"
-        assert result["cost_delta_usd"] == 1000.0  # 10000 * (1.1 - 1.0)
-        assert result["expected_delay_reduction_days"] == 7.0  # 14 - 7
+        # New cost model: fixed_fee (1000) + variable_rate (0.15) * order_value
+        assert result["cost_delta_usd"] == 2500.0  # 1000 + 0.15 * 10000
+        # Delay reduction from assumptions (fixed at 7 days)
+        assert result["expected_delay_reduction_days"] == 7.0
         assert result["details"]["supplier_id"] == "SUP-EAS-001"
+        assert result["details"]["fixed_fee_usd"] == 1000.0
+        assert result["details"]["variable_rate"] == 0.15
 
     @patch("mcp_servers.supply_chain_server.get_order_details")
     def test_estimate_alternate_route(self, mock_get_order: MagicMock) -> None:
@@ -434,12 +438,24 @@ class TestEstimateMitigationCost:
             estimate_mitigation_cost("123", "invalid_action")
 
     @patch("mcp_servers.supply_chain_server.get_order_details")
-    def test_estimate_alternate_supplier_missing_id(self, mock_get_order: MagicMock) -> None:
-        """Test error when supplier_id missing for alternate_supplier."""
-        mock_get_order.return_value = {"sales": 1000.0, "region": "East Asia"}
+    def test_estimate_alternate_supplier_optional_id(self, mock_get_order: MagicMock) -> None:
+        """Test alternate_supplier works without supplier_id (now optional)."""
+        mock_get_order.return_value = {
+            "order_id": "123",
+            "sales": 10000.0,
+            "quantity": 100,
+            "shipping_mode": "Standard",
+            "region": "East Asia",
+        }
 
-        with pytest.raises(ValueError, match="supplier_id is required"):
-            estimate_mitigation_cost("123", "alternate_supplier")
+        # Should work without supplier_id
+        result = estimate_mitigation_cost("123", "alternate_supplier")
+
+        assert result["action_type"] == "alternate_supplier"
+        assert result["cost_delta_usd"] == 2500.0  # 1000 + 0.15 * 10000
+        assert result["expected_delay_reduction_days"] == 7.0
+        # Supplier details should not be in details when no supplier_id provided
+        assert "supplier_id" not in result["details"]
 
 
 class TestCLIEntrypoint:

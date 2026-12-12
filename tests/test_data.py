@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pandas as pd
 import pytest
 
 from ml.data import (
+    DELAY_DAYS_COL,
     DROPPED_LEAKAGE_COLUMNS,
+    EXTRA_TARGET_COLUMNS,
     FEATURE_COLUMNS,
+    RAW_ACTUAL_SHIPPING_DAYS_COL,
+    RAW_SCHEDULED_SHIPPING_DAYS_COL,
     TARGET_COLUMN,
+    compute_delay_days,
     drop_leakage_columns,
     engineer_features,
     load_raw_data,
@@ -63,7 +69,9 @@ def test_dropped_leakage_columns_constant_not_empty() -> None:
 @skip_if_no_raw_data
 def test_no_leakage_columns_in_processed_features(raw_df: pd.DataFrame) -> None:
     """Test that no leakage columns exist in the processed feature set."""
-    df_clean = drop_leakage_columns(raw_df)
+    # Correct pipeline order: compute_delay_days -> drop_leakage_columns -> engineer_features
+    df_with_delay = compute_delay_days(raw_df)
+    df_clean = drop_leakage_columns(df_with_delay)
     df_features = engineer_features(df_clean)
 
     # Check that none of the dropped leakage columns remain
@@ -77,6 +85,10 @@ def test_no_leakage_columns_in_processed_features(raw_df: pd.DataFrame) -> None:
     for col in FEATURE_COLUMNS:
         assert col in df_features.columns, f"Expected feature column '{col}' missing"
 
+    # Check that delay_days is present as extra target (not a feature)
+    assert DELAY_DAYS_COL in df_features.columns
+    assert DELAY_DAYS_COL not in FEATURE_COLUMNS
+
     # Check that order_datetime is present for splitting
     assert "order_datetime" in df_features.columns
 
@@ -84,7 +96,9 @@ def test_no_leakage_columns_in_processed_features(raw_df: pd.DataFrame) -> None:
 @skip_if_no_raw_data
 def test_chronological_split_ordering(raw_df: pd.DataFrame) -> None:
     """Test that train/val/test dates are strictly ordered with zero overlap."""
-    df_clean = drop_leakage_columns(raw_df)
+    # Correct pipeline order: compute_delay_days -> drop_leakage_columns -> engineer_features
+    df_with_delay = compute_delay_days(raw_df)
+    df_clean = drop_leakage_columns(df_with_delay)
     df_features = engineer_features(df_clean)
 
     train_df, val_df, test_df = split_chronologically(df_features)
@@ -108,6 +122,11 @@ def test_chronological_split_ordering(raw_df: pd.DataFrame) -> None:
     assert abs(len(train_df) / total - 0.70) < 0.02
     assert abs(len(val_df) / total - 0.15) < 0.02
     assert abs(len(test_df) / total - 0.15) < 0.02
+
+    # Verify delay_days is present in all splits
+    assert DELAY_DAYS_COL in train_df.columns
+    assert DELAY_DAYS_COL in val_df.columns
+    assert DELAY_DAYS_COL in test_df.columns
 
 
 @skip_if_no_raw_data
@@ -160,7 +179,9 @@ def test_output_parquet_files_load_cleanly(tmp_path: Path) -> None:
 @skip_if_no_raw_data
 def test_feature_engineering_values(raw_df: pd.DataFrame) -> None:
     """Test that engineered features have valid values."""
-    df_clean = drop_leakage_columns(raw_df)
+    # Correct pipeline order: compute_delay_days -> drop_leakage_columns -> engineer_features
+    df_with_delay = compute_delay_days(raw_df)
+    df_clean = drop_leakage_columns(df_with_delay)
     df_features = engineer_features(df_clean)
 
     # Check time features are in valid ranges
@@ -182,6 +203,10 @@ def test_feature_engineering_values(raw_df: pd.DataFrame) -> None:
 
     # Check discount rate is between 0 and 1
     assert df_features["discount_rate"].between(0, 1).all()
+
+    # Check delay_days is present and numeric
+    assert DELAY_DAYS_COL in df_features.columns
+    assert pd.api.types.is_numeric_dtype(df_features[DELAY_DAYS_COL])
 
 
 def test_split_chronologically_fractions_validation() -> None:
@@ -215,3 +240,100 @@ def test_run_pipeline_creates_expected_output(raw_data_path: Path, tmp_path: Pat
 
     assert train_max <= val_min
     assert val_max <= test_min
+
+
+@skip_if_no_raw_data
+def test_delay_days_not_in_feature_columns(raw_df: pd.DataFrame) -> None:
+    """Test that delay_days is an extra target column, NOT a feature (leakage prevention)."""
+    # delay_days should be in EXTRA_TARGET_COLUMNS but NOT in FEATURE_COLUMNS
+    assert DELAY_DAYS_COL in EXTRA_TARGET_COLUMNS
+    assert DELAY_DAYS_COL not in FEATURE_COLUMNS
+
+    # Verify it's present in processed data after full pipeline
+    df_with_delay = compute_delay_days(raw_df)
+    df_clean = drop_leakage_columns(df_with_delay)
+    df_features = engineer_features(df_clean)
+
+    # delay_days should be in the final dataframe as an extra target
+    assert DELAY_DAYS_COL in df_features.columns
+    # But NOT in FEATURE_COLUMNS (which is used for model training)
+    assert DELAY_DAYS_COL not in FEATURE_COLUMNS
+
+
+@skip_if_no_raw_data
+def test_compute_delay_days_from_raw_columns(raw_df: pd.DataFrame) -> None:
+    """Test that delay_days is computed correctly from raw columns before dropping."""
+    # Raw columns should exist
+    assert RAW_ACTUAL_SHIPPING_DAYS_COL in raw_df.columns
+    assert RAW_SCHEDULED_SHIPPING_DAYS_COL in raw_df.columns
+
+    # Compute delay_days
+    df_with_delay = compute_delay_days(raw_df)
+
+    # Check delay_days column exists
+    assert DELAY_DAYS_COL in df_with_delay.columns
+
+    # Check values are computed as actual - scheduled
+    expected_delay = (
+        pd.to_numeric(raw_df[RAW_ACTUAL_SHIPPING_DAYS_COL], errors="coerce")
+        - pd.to_numeric(raw_df[RAW_SCHEDULED_SHIPPING_DAYS_COL], errors="coerce")
+    )
+    pd.testing.assert_series_equal(
+        df_with_delay[DELAY_DAYS_COL].reset_index(drop=True),
+        expected_delay.reset_index(drop=True),
+        check_names=False,
+    )
+
+    # Original raw columns should still exist (not dropped yet)
+    assert RAW_ACTUAL_SHIPPING_DAYS_COL in df_with_delay.columns
+    assert RAW_SCHEDULED_SHIPPING_DAYS_COL in df_with_delay.columns
+
+
+@skip_if_no_raw_data
+def test_delay_days_in_parquet_output(raw_data_path: Path, tmp_path: Path) -> None:
+    """Test that delay_days is saved as extra target column in parquet files."""
+    train_df, val_df, test_df = run_pipeline(raw_data_path=raw_data_path, output_dir=tmp_path)
+
+    # Check delay_days column exists in all splits
+    assert DELAY_DAYS_COL in train_df.columns
+    assert DELAY_DAYS_COL in val_df.columns
+    assert DELAY_DAYS_COL in test_df.columns
+
+    # Check it's also in the saved parquet files
+    train_loaded = pd.read_parquet(tmp_path / "train.parquet")
+    val_loaded = pd.read_parquet(tmp_path / "val.parquet")
+    test_loaded = pd.read_parquet(tmp_path / "test.parquet")
+
+    assert DELAY_DAYS_COL in train_loaded.columns
+    assert DELAY_DAYS_COL in val_loaded.columns
+    assert DELAY_DAYS_COL in test_loaded.columns
+
+
+@skip_if_no_raw_data
+def test_compute_delay_stats_from_train_split(raw_data_path: Path, tmp_path: Path) -> None:
+    """Test that delay_stats.json is computed from TRAIN split only and saved to models dir."""
+    models_dir = tmp_path / "models"
+    train_df, val_df, test_df = run_pipeline(
+        raw_data_path=raw_data_path, output_dir=tmp_path, models_dir=models_dir
+    )
+
+    # Check delay_stats.json was created
+    delay_stats_path = models_dir / "delay_stats.json"
+    assert delay_stats_path.exists()
+
+    # Load and verify structure
+    with delay_stats_path.open() as f:
+        stats = json.load(f)
+
+    # Stats should be a dict mapping shipping_mode -> mean delay_days for late orders
+    assert isinstance(stats, dict)
+    for mode, mean_delay in stats.items():
+        assert isinstance(mode, str)
+        assert isinstance(mean_delay, (int, float))
+        assert mean_delay >= 0
+
+    # Verify stats match manual computation from train_df
+    late_train = train_df[train_df[TARGET_COLUMN] == 1]
+    if not late_train.empty:
+        manual_stats = late_train.groupby("shipping_mode")[DELAY_DAYS_COL].mean().round(2).to_dict()
+        assert stats == manual_stats

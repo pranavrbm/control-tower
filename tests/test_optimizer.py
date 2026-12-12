@@ -5,6 +5,12 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+from optimizer.assumptions import (
+    EXPEDITE_DELAY_REDUCTION_DAYS,
+    EXPEDITE_FIXED_FEE_USD,
+    EXPEDITE_VARIABLE_RATE,
+    SLA_PENALTY_RATE_PER_DAY,
+)
 from optimizer.mitigation_solver import (
     OptimizationConstraints,
     OrderMitigationProblem,
@@ -526,3 +532,84 @@ class TestEdgeCases:
         if result.selected_options:
             chosen = result.selected_options["ORD-1"]
             assert chosen.estimated_delay_reduction_days > 0
+
+
+class TestCostModelBehavior:
+    """Tests verifying cost model behavior varies with order value and risk."""
+
+    def test_low_value_order_not_mitigated_high_value_high_risk_mitigated(self) -> None:
+        """Test that low-value order is not mitigated while high-value high-risk order is.
+
+        This verifies the cost model correctly scales with order value:
+        - Action cost = fixed_fee + variable_rate * order_value
+        - SLA penalty = penalty_rate * expected_delay * order_value * late_probability
+        - For low-value orders, fixed fee dominates → mitigation not worth it
+        - For high-value orders, penalty dominates → mitigation justified
+        """
+        # Use centralized assumptions to create options
+        def make_expedite_option(order_value: float) -> MitigationOption:
+            cost = EXPEDITE_FIXED_FEE_USD + EXPEDITE_VARIABLE_RATE * order_value
+            return _make_option(
+                MitigationActionType.EXPEDITE_SHIPPING,
+                cost,
+                EXPEDITE_DELAY_REDUCTION_DAYS,
+            )
+
+        # Low-value order: $1,000, high late probability (0.9)
+        # Expected penalty without mitigation: 0.9 * 5.0 * (0.10 * 1000) = $450
+        # Expedite cost: 150 + 0.20 * 1000 = $350
+        # Residual penalty: 0.9 * 2.0 * (0.10 * 1000) = $180
+        # Total with expedite: $350 + $180 = $530 > $450 → NOT worth it
+        low_value_order = OrderMitigationProblem(
+            order_id="ORD-LOW-VALUE",
+            base_delay_days=5.0,
+            sla_penalty_per_day_usd=SLA_PENALTY_RATE_PER_DAY * 1000.0,  # $100/day
+            late_probability=0.9,
+            quantity=100,
+            candidate_options=[make_expedite_option(1000.0)],
+        )
+
+        # High-value order: $50,000, high late probability (0.9)
+        # Expected penalty without mitigation: 0.9 * 5.0 * (0.10 * 50000) = $22,500
+        # Expedite cost: 150 + 0.20 * 50000 = $10,150
+        # Residual penalty: 0.9 * 2.0 * (0.10 * 50000) = $9,000
+        # Total with expedite: $10,150 + $9,000 = $19,150 < $22,500 → WORTH IT
+        high_value_order = OrderMitigationProblem(
+            order_id="ORD-HIGH-VALUE",
+            base_delay_days=5.0,
+            sla_penalty_per_day_usd=SLA_PENALTY_RATE_PER_DAY * 50000.0,  # $5,000/day
+            late_probability=0.9,
+            quantity=5000,
+            candidate_options=[make_expedite_option(50000.0)],
+        )
+
+        # Budget large enough for both
+        constraints = OptimizationConstraints(
+            max_budget_usd=20000.0,
+            supplier_capacities={},
+            min_delay_reduction_days=0.0,
+            require_action_per_order=False,
+            time_limit_seconds=5.0,
+        )
+
+        result = solve_mitigation_plan([low_value_order, high_value_order], constraints)
+
+        assert result.status in ("OPTIMAL", "FEASIBLE")
+
+        # Low-value order should NOT be mitigated (mitigation costs more than penalty savings)
+        assert "ORD-LOW-VALUE" in result.unmitigated_order_ids, (
+            f"Low-value order should not be mitigated. "
+            f"Selected: {result.selected_options.keys()}, "
+            f"Unmitigated: {result.unmitigated_order_ids}"
+        )
+
+        # High-value order SHOULD be mitigated (penalty savings exceed mitigation cost)
+        assert "ORD-HIGH-VALUE" in result.selected_options, (
+            f"High-value high-risk order should be mitigated. "
+            f"Selected: {result.selected_options.keys()}, "
+            f"Unmitigated: {result.unmitigated_order_ids}"
+        )
+
+        # Verify the math: high-value order selected option is expedite
+        chosen = result.selected_options["ORD-HIGH-VALUE"]
+        assert chosen.action_type == MitigationActionType.EXPEDITE_SHIPPING

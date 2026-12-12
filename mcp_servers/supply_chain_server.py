@@ -26,8 +26,23 @@ from mcp_servers.suppliers import (
     query_alternate_suppliers,
 )
 from ml.predict import predict_risk
+from optimizer.assumptions import (
+    ALTERNATE_ROUTE_FIXED_FEE_USD,
+    ALTERNATE_ROUTE_VARIABLE_RATE,
+    ALTERNATE_SUPPLIER_FIXED_FEE_USD,
+    ALTERNATE_SUPPLIER_VARIABLE_RATE,
+    EXPEDITE_FIXED_FEE_USD,
+    EXPEDITE_VARIABLE_RATE,
+    INVENTORY_REALLOCATION_FIXED_FEE_USD,
+    INVENTORY_REALLOCATION_VARIABLE_RATE,
+    get_expected_delay_days_if_late,
+    load_expected_delay_by_mode,
+)
+from optimizer.assumptions import (
+    estimate_mitigation_cost as estimate_mitigation_cost_assumptions,
+)
 from rag.retrieve import search_news
-from schemas import NewsEvent, RiskResult
+from schemas import MitigationActionType, NewsEvent, RiskResult
 
 log = logging.getLogger(__name__)
 
@@ -229,6 +244,10 @@ def get_alternate_suppliers(region: str, category: str | None = None, limit: int
 # Tool 5: estimate_mitigation_cost
 # ============================================================================
 
+# Load delay stats once at module level
+_DELAY_STATS = load_expected_delay_by_mode()
+
+
 @mcp.tool()
 def estimate_mitigation_cost(
     order_id: int | str,
@@ -237,15 +256,18 @@ def estimate_mitigation_cost(
 ) -> dict[str, Any]:
     """Calculate deterministic cost estimate for a mitigation action.
 
-    Supports three action types:
-    - expedite_shipping: Upgrade shipping mode (cost based on order value and distance)
-    - alternate_supplier: Switch to alternate supplier (cost based on supplier cost multiplier)
-    - alternate_route: Reroute shipment (cost based on distance and mode change)
+    Uses centralized cost-model assumptions from optimizer.assumptions.
+
+    Supports action types:
+    - expedite_shipping: Upgrade shipping mode (fixed fee + variable rate * order value)
+    - alternate_supplier: Switch to alternate supplier (fixed fee + variable rate * order value)
+    - alternate_route: Reroute shipment (fixed fee + variable rate * order value)
+    - inventory_reallocation: Reallocate from safety stock (fixed fee only)
 
     Args:
         order_id: Order identifier.
-        action_type: Type of mitigation action ("expedite_shipping", "alternate_supplier", "alternate_route").
-        supplier_id: Required for "alternate_supplier" action; the target supplier ID.
+        action_type: Type of mitigation action.
+        supplier_id: Optional supplier ID for alternate_supplier (used for supplier-specific details).
 
     Returns:
         Dictionary with cost_delta_usd, expected_delay_reduction_days, confidence, and details.
@@ -259,110 +281,90 @@ def estimate_mitigation_cost(
     order_details = get_order_details(order_id)
 
     order_value = order_details.get("sales", 1000.0)
-    order_details.get("quantity", 1)  # Available but not used in current implementation
-    current_mode = order_details.get("shipping_mode", "Standard")
+    shipping_mode = order_details.get("shipping_mode", "Standard")
     region = order_details.get("region", "Unknown")
 
-    # Base cost multipliers for different actions
-    SHIPPING_UPGRADE_COST = {
-        ("Standard", "Express"): 0.15,      # 15% of order value
-        ("Standard", "Overnight"): 0.35,    # 35% of order value
-        ("Express", "Overnight"): 0.25,     # 25% of order value
-    }
+    # Parse action type enum
+    try:
+        action_enum = MitigationActionType(action_type)
+    except ValueError as err:
+        raise ValueError(
+            f"Unknown action_type: {action_type}. "
+            f"Supported: {[a.value for a in MitigationActionType]}"
+        ) from err
 
-    # Regional distance factors (affects shipping cost)
-    REGION_DISTANCE_FACTOR = {
-        "East Asia": 1.0,
-        "Southeast Asia": 0.9,
-        "Europe": 0.8,
-        "North America": 0.6,
-        "South Asia": 0.95,
-    }
+    # Get base estimate from centralized assumptions
+    base_estimate = estimate_mitigation_cost_assumptions(
+        action_type=action_enum,
+        order_value_usd=order_value,
+    )
 
-    distance_factor = REGION_DISTANCE_FACTOR.get(region, 1.0)
+    cost_delta = base_estimate["cost_delta_usd"]
+    delay_reduction = base_estimate["expected_delay_reduction_days"]
+    confidence = base_estimate["confidence"]
 
-    # Threshold for considering a region as "long distance" for rerouting complexity
-    LONG_DISTANCE_THRESHOLD = 0.9
-
-    if action_type == "expedite_shipping":
-        # Determine target mode (one level up)
-        mode_hierarchy = ["Standard", "Express", "Overnight"]
+    # Build details based on action type
+    if action_enum == MitigationActionType.EXPEDITE_SHIPPING:
+        # Determine target mode for details
+        mode_hierarchy = ["Standard", "Express", "Overnight", "Standard Class", "Express Class", "First Class", "Second Class"]
         try:
-            current_idx = mode_hierarchy.index(current_mode)
+            current_idx = mode_hierarchy.index(shipping_mode)
             target_idx = min(current_idx + 1, len(mode_hierarchy) - 1)
             target_mode = mode_hierarchy[target_idx]
         except ValueError:
             target_mode = "Express"
 
-        cost_multiplier = SHIPPING_UPGRADE_COST.get((current_mode, target_mode), 0.20)
-        cost_delta = order_value * cost_multiplier * distance_factor
-
-        # Expected delay reduction: 2-5 days depending on upgrade
-        delay_reduction = 3.0 if target_mode == "Express" else 5.0
-        confidence = 0.85
-
         details = {
-            "current_shipping_mode": current_mode,
+            "current_shipping_mode": shipping_mode,
             "target_shipping_mode": target_mode,
             "order_value_usd": order_value,
-            "cost_multiplier": cost_multiplier,
-            "distance_factor": distance_factor,
+            "fixed_fee_usd": EXPEDITE_FIXED_FEE_USD,
+            "variable_rate": EXPEDITE_VARIABLE_RATE,
         }
 
-    elif action_type == "alternate_supplier":
-        if not supplier_id:
-            raise ValueError("supplier_id is required for alternate_supplier action")
-
-        # Get supplier details
-        supplier = get_supplier_by_id(supplier_id)
-
-        if not supplier:
-            raise ValueError(f"Supplier {supplier_id} not found")
-
-        # Cost based on supplier's unit cost multiplier vs baseline (1.0)
-        cost_multiplier = supplier["unit_cost_multiplier"]
-        baseline_cost = order_value
-        new_cost = baseline_cost * cost_multiplier
-        cost_delta = new_cost - baseline_cost
-
-        # Delay reduction based on supplier's lead time vs typical (14 days)
-        typical_lead_time = 14
-        supplier_lead_time = supplier["avg_lead_time_days"]
-        delay_reduction = max(0.0, typical_lead_time - supplier_lead_time)
-        confidence = supplier["on_time_rate"] * supplier["capacity_score"]
-
+    elif action_enum == MitigationActionType.ALTERNATE_SUPPLIER:
         details = {
-            "supplier_id": supplier_id,
-            "supplier_name": supplier["supplier_name"],
-            "supplier_region": supplier["region"],
-            "supplier_category": supplier["category"],
-            "supplier_on_time_rate": supplier["on_time_rate"],
-            "supplier_avg_lead_time_days": supplier["avg_lead_time_days"],
-            "supplier_cost_multiplier": supplier["unit_cost_multiplier"],
-            "baseline_order_value_usd": baseline_cost,
-            "estimated_new_cost_usd": new_cost,
+            "order_value_usd": order_value,
+            "fixed_fee_usd": ALTERNATE_SUPPLIER_FIXED_FEE_USD,
+            "variable_rate": ALTERNATE_SUPPLIER_VARIABLE_RATE,
         }
+        # Add supplier-specific details if supplier_id provided
+        if supplier_id:
+            supplier = get_supplier_by_id(supplier_id)
+            if supplier:
+                details.update({
+                    "supplier_id": supplier_id,
+                    "supplier_name": supplier["supplier_name"],
+                    "supplier_region": supplier["region"],
+                    "supplier_category": supplier["category"],
+                    "supplier_on_time_rate": supplier["on_time_rate"],
+                    "supplier_avg_lead_time_days": supplier["avg_lead_time_days"],
+                    "supplier_cost_multiplier": supplier["unit_cost_multiplier"],
+                })
 
-    elif action_type == "alternate_route":
-        # Rerouting cost: typically 10-25% of order value depending on distance
-        # and complexity
-        route_complexity_factor = 1.2 if distance_factor > LONG_DISTANCE_THRESHOLD else 1.0
-        cost_multiplier = 0.12 * route_complexity_factor
-        cost_delta = order_value * cost_multiplier
-
-        # Delay reduction: 3-7 days
-        delay_reduction = 5.0 * distance_factor
-        confidence = 0.75
-
+    elif action_enum == MitigationActionType.ALTERNATE_ROUTE:
         details = {
             "current_region": region,
-            "cost_multiplier": cost_multiplier,
-            "route_complexity_factor": route_complexity_factor,
             "order_value_usd": order_value,
+            "fixed_fee_usd": ALTERNATE_ROUTE_FIXED_FEE_USD,
+            "variable_rate": ALTERNATE_ROUTE_VARIABLE_RATE,
+        }
+
+    elif action_enum == MitigationActionType.INVENTORY_REALLOCATION:
+        details = {
+            "order_value_usd": order_value,
+            "fixed_fee_usd": INVENTORY_REALLOCATION_FIXED_FEE_USD,
+            "variable_rate": INVENTORY_REALLOCATION_VARIABLE_RATE,
         }
 
     else:
-        raise ValueError(f"Unknown action_type: {action_type}. Supported: expedite_shipping, alternate_supplier, alternate_route")
+        # Should not reach here due to enum validation
+        details = {"order_value_usd": order_value}
+
+    # Add common fields
+    details["shipping_mode"] = shipping_mode
+    details["region"] = region
+    details["expected_delay_days_if_late"] = get_expected_delay_days_if_late(shipping_mode, _DELAY_STATS)
 
     result = {
         "order_id": str(order_id),

@@ -24,6 +24,11 @@ from mcp_servers.supply_chain_server import (
     get_order_details,
 )
 from ml.predict import predict_risk
+from optimizer.assumptions import (
+    SLA_PENALTY_RATE_PER_DAY,
+    get_expected_delay_days_if_late,
+    load_expected_delay_by_mode,
+)
 from optimizer.mitigation_solver import _SingleOrderParams, optimize_single_order
 from rag.retrieve import search_news
 from schemas import (
@@ -41,6 +46,9 @@ log = logging.getLogger(__name__)
 # Constants for schedule thresholds
 LONG_SCHEDULE_DAYS = 14
 MEDIUM_SCHEDULE_DAYS = 7
+
+# Load delay stats from models/delay_stats.json (computed from TRAIN split)
+_DELAY_STATS = load_expected_delay_by_mode()
 
 
 def _create_trace(  # noqa: PLR0913, PLR0917
@@ -464,16 +472,12 @@ async def planner_node(state: ControlTowerState) -> ControlTowerState:  # noqa: 
             )
         )
 
-        # Estimate base delay days from order details
-        base_delay_days = 5.0  # Default assumption
-        scheduled_days = order_details.get("scheduled_shipping_days", 7)
-        if scheduled_days > LONG_SCHEDULE_DAYS:
-            base_delay_days = scheduled_days * 0.3
-        elif scheduled_days > MEDIUM_SCHEDULE_DAYS:
-            base_delay_days = 3.0
+        # Estimate base delay days using centralized delay stats (expected delay if late)
+        shipping_mode = order_details.get("shipping_mode", "Standard")
+        base_delay_days = get_expected_delay_days_if_late(shipping_mode, _DELAY_STATS)
 
-        # Estimate SLA penalty per day (simplified: 10% of order value per day of delay)
-        sla_penalty_per_day_usd = order_value * 0.1
+        # Estimate SLA penalty per day using centralized rate
+        sla_penalty_per_day_usd = order_value * SLA_PENALTY_RATE_PER_DAY
 
         # Solve optimization for single order
         optimization_result = optimize_single_order(
