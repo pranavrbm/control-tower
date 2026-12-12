@@ -2,11 +2,44 @@
 
 from __future__ import annotations
 
+import json
+import logging
 from pathlib import Path
 from typing import Any
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+log = logging.getLogger(__name__)
+
+# Default fallback threshold when models/metrics.json is missing or invalid
+DEFAULT_RISK_THRESHOLD: float = 0.35
+METRICS_JSON_PATH: Path = Path("models/metrics.json")
+
+
+def get_risk_threshold() -> float:
+    """Load optimal risk threshold from models/metrics.json.
+
+    Reads the calibrated model's optimal threshold (selected by minimizing
+    C_miss * FN + C_false * FP on validation split). Falls back to 0.35
+    if the file is missing, invalid, or doesn't contain the threshold key.
+
+    Returns:
+        Optimal probability threshold for high-risk classification.
+    """
+    if METRICS_JSON_PATH.exists():
+        try:
+            with METRICS_JSON_PATH.open() as f:
+                metrics = json.load(f)
+            threshold = metrics.get("optimal_threshold")
+            if threshold is not None:
+                log.info("Loaded optimal risk threshold %.3f from %s", threshold, METRICS_JSON_PATH)
+                return float(threshold)
+        except (json.JSONDecodeError, OSError, KeyError, ValueError) as e:
+            log.warning("Failed to load risk threshold from %s: %s", METRICS_JSON_PATH, e)
+
+    log.info("Using fallback risk threshold %.2f", DEFAULT_RISK_THRESHOLD)
+    return DEFAULT_RISK_THRESHOLD
 
 
 class Settings(BaseSettings):
@@ -92,3 +125,11 @@ class Settings(BaseSettings):
 
 # Global settings instance
 settings = Settings()
+
+
+__all__ = [
+    "Settings",
+    "settings",
+    "get_risk_threshold",
+    "DEFAULT_RISK_THRESHOLD",
+]

@@ -17,8 +17,6 @@ from typing import Any
 import httpx
 import streamlit as st
 
-from core.config import get_risk_threshold
-
 # Configuration
 API_URL = os.getenv("CONTROL_TOWER_API_URL", "http://localhost:8000")
 HTTP_OK = 200

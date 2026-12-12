@@ -34,7 +34,7 @@ from agents.nodes import (
     planner_node,
 )
 from agents.state import ControlTowerState, get_initial_state
-from core.config import get_risk_threshold, settings
+from core.config import settings
 from optimizer.mitigation_solver import OptimizationResult
 from schemas import (
     AgentTrace,
@@ -63,7 +63,22 @@ class RootCauseSummary(BaseModel):
 @pytest.fixture
 def risk_threshold() -> float:
     """Provide the calibrated risk threshold from models/metrics.json (fallback 0.35)."""
-    return get_risk_threshold()
+    # Load from models/metrics.json or fallback to 0.35
+    import json
+    from pathlib import Path
+    METRICS_JSON_PATH = Path("models/metrics.json")
+    FALLBACK_THRESHOLD = 0.35
+    
+    if METRICS_JSON_PATH.exists():
+        try:
+            with METRICS_JSON_PATH.open() as f:
+                metrics = json.load(f)
+            threshold = metrics.get("optimal_threshold")
+            if threshold is not None:
+                return float(threshold)
+        except (json.JSONDecodeError, OSError, KeyError, ValueError):
+            pass
+    return FALLBACK_THRESHOLD
 
 
 @pytest.fixture
@@ -1296,12 +1311,12 @@ class TestRunWorkflow:
 class TestState:
     """Tests for state management."""
 
-    def test_get_initial_state_defaults(self) -> None:
+    def test_get_initial_state_defaults(self, risk_threshold: float) -> None:
         """Test get_initial_state populates defaults correctly."""
         state = get_initial_state(order_id=42)
 
         assert state["order_id"] == 42
-        assert state["risk_threshold"] == get_risk_threshold()
+        assert state["risk_threshold"] == risk_threshold
         assert state["max_budget_usd"] == 15000.0
         assert state["revision_count"] == 0
         assert state["max_revisions"] == 2

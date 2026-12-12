@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, TypedDict
 
+from core.config import get_risk_threshold
 from optimizer.mitigation_solver import OptimizationResult
 from schemas import (
     AgentTrace,
@@ -75,7 +76,7 @@ class ControlTowerState(TypedDict, total=False):
 def get_initial_state(
     order_id: int | str,
     *,
-    risk_threshold: float = 0.35,
+    risk_threshold: float | None = None,
     max_budget_usd: float = 15000.0,
     max_revisions: int = 2,
     use_fake_llm: bool = False,
@@ -85,6 +86,7 @@ def get_initial_state(
     Args:
         order_id: Order identifier to process.
         risk_threshold: Probability threshold for high-risk classification.
+            If None, loads from models/metrics.json (fallback 0.35).
         max_budget_usd: Maximum mitigation budget in USD.
         max_revisions: Maximum plan revisions allowed.
         use_fake_llm: Whether to use FakeLLM for testing (no API calls).
@@ -92,9 +94,10 @@ def get_initial_state(
     Returns:
         Initial ControlTowerState with defaults populated.
     """
+    threshold = risk_threshold if risk_threshold is not None else get_risk_threshold()
     return ControlTowerState(
         order_id=order_id,
-        risk_threshold=risk_threshold,
+        risk_threshold=threshold,
         max_budget_usd=max_budget_usd,
         revision_count=0,
         max_revisions=max_revisions,
