@@ -34,8 +34,6 @@ from rag.retrieve import search_news
 from schemas import (
     AgentTrace,
     ApprovalDecision,
-    MitigationActionType,
-    MitigationOption,
     Plan,
     PlanStatus,
     ShapDriver,

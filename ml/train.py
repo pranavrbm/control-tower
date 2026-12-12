@@ -1,7 +1,9 @@
 """Training pipeline for late delivery risk prediction.
 
-This module trains an XGBoost classifier with early stopping, logs to MLflow,
-trains an IsolationForest for anomaly detection, and generates SHAP explanations.
+This module trains an XGBoost classifier with early stopping, calibrates probabilities
+using isotonic regression (with Platt scaling fallback), selects optimal decision
+threshold via cost minimization, logs to MLflow, trains an IsolationForest for anomaly
+detection, and generates SHAP explanations.
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ from pathlib import Path
 from typing import Any, Final
 
 import joblib
+import matplotlib.pyplot as plt
 import mlflow
 import mlflow.sklearn
 import mlflow.xgboost
@@ -21,12 +24,18 @@ import numpy as np
 import pandas as pd
 import shap
 import xgboost as xgb
+from sklearn.calibration import calibration_curve
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import IsolationForest
+from sklearn.isotonic import IsotonicRegression
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     auc,
     average_precision_score,
+    brier_score_loss,
+    confusion_matrix,
     f1_score,
+    log_loss,
     precision_recall_curve,
     precision_score,
     recall_score,
@@ -36,6 +45,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from ml.data import FEATURE_COLUMNS, TARGET_COLUMN
+from optimizer.assumptions import C_FALSE, C_MISS
 
 log = logging.getLogger(__name__)
 
@@ -66,11 +76,17 @@ MLFLOW_EXPERIMENT_NAME: Final[str] = "late-delivery-risk"
 MODEL_DIR: Final[Path] = Path("models")
 PREPROCESSOR_PATH: Final[Path] = MODEL_DIR / "preprocessor.joblib"
 XGBOOST_MODEL_PATH: Final[Path] = MODEL_DIR / "xgboost_model.json"
+XGBOOST_CALIBRATED_PATH: Final[Path] = MODEL_DIR / "xgboost_calibrated.joblib"
 ISOLATION_FOREST_PATH: Final[Path] = MODEL_DIR / "isolation_forest.joblib"
 SHAP_SUMMARY_PATH: Final[Path] = Path("reports") / "shap_summary.png"
+CALIBRATION_PLOT_PATH: Final[Path] = Path("reports") / "calibration.png"
+METRICS_JSON_PATH: Final[Path] = MODEL_DIR / "metrics.json"
 
-# Default classification threshold
-DEFAULT_THRESHOLD: Final[float] = 0.5
+# Default classification threshold (fallback when metrics.json is missing)
+DEFAULT_THRESHOLD: Final[float] = 0.35
+
+# Model version - increment when model format changes
+MODEL_VERSION: Final[str] = "2.0.0"
 
 
 def detect_gpu() -> bool:
@@ -236,40 +252,333 @@ def train_xgboost(  # noqa: N803 - ML convention uses X_train, X_val
     return model
 
 
-def evaluate_model(  # noqa: N803 - ML convention uses X
-    model: xgb.Booster,
-    X: np.ndarray,  # noqa: N803
-    y: np.ndarray,
-    prefix: str = "",
-) -> dict[str, float]:
-    """Evaluate model on given data.
+class _XGBoostWrapper:
+    """Wrapper to make XGBoost Booster compatible with sklearn's CalibratedClassifierCV."""
+
+    def __init__(self, booster: xgb.Booster) -> None:
+        self.booster = booster
+
+    def predict_proba(self, X: np.ndarray) -> np.ndarray:  # noqa: N803 - ML convention
+        """Predict class probabilities.
+
+        Args:
+            X: Feature matrix.
+
+        Returns:
+            Array of shape (n_samples, 2) with probabilities for class 0 and 1.
+        """
+        dmatrix = xgb.DMatrix(X)
+        proba_pos = self.booster.predict(dmatrix)
+        proba_neg = 1.0 - proba_pos
+        return np.column_stack([proba_neg, proba_pos])
+
+    def fit(self, _X: np.ndarray, _y: np.ndarray) -> _XGBoostWrapper:  # noqa: N803 - ML convention
+        """No-op fit method (already trained)."""
+        return self
+
+
+class _IsotonicCalibratedModel:
+    """Isotonic regression calibrated model wrapper (module-level for pickling)."""
+
+    def __init__(self, base_wrapper: _XGBoostWrapper, iso_reg: Any) -> None:
+        self.base_wrapper = base_wrapper
+        self.iso_reg = iso_reg
+
+    def predict_proba(self, X: np.ndarray) -> np.ndarray:  # noqa: N803
+        proba = self.base_wrapper.predict_proba(X)[:, 1]
+        cal_proba = self.iso_reg.predict(proba)
+        return np.column_stack([1.0 - cal_proba, cal_proba])
+
+
+class _PlattCalibratedModel:
+    """Platt scaling (logistic regression) calibrated model wrapper (module-level for pickling)."""
+
+    def __init__(self, base_wrapper: _XGBoostWrapper, platt: Any) -> None:
+        self.base_wrapper = base_wrapper
+        self.platt = platt
+
+    def predict_proba(self, X: np.ndarray) -> np.ndarray:  # noqa: N803
+        proba = self.base_wrapper.predict_proba(X)[:, 1].reshape(-1, 1)
+        cal_proba = self.platt.predict_proba(proba)[:, 1]
+        return np.column_stack([1.0 - cal_proba, cal_proba])
+
+
+def calibrate_probabilities(
+    xgboost_model: xgb.Booster,
+    X_val: np.ndarray,  # noqa: N803
+    y_val: np.ndarray,
+    X_test: np.ndarray,  # noqa: N803
+    y_test: np.ndarray,
+) -> tuple[Any, dict[str, float], dict[str, float]]:
+    """Calibrate XGBoost probabilities using isotonic regression (Platt scaling fallback).
+
+    Fits calibrator on VALIDATION split only. Reports Brier score and log loss
+    before and after calibration on both validation and test splits.
 
     Args:
-        model: Trained XGBoost model.
+        xgboost_model: Trained XGBoost Booster model.
+        X_val: Validation features.
+        y_val: Validation labels.
+        X_test: Test features.
+        y_test: Test labels.
+
+    Returns:
+        Tuple of (calibrated_model, val_calibration_metrics, test_calibration_metrics).
+    """
+    log.info("Calibrating probabilities on validation split...")
+
+    # Wrap XGBoost model for sklearn compatibility
+    xgb_wrapper = _XGBoostWrapper(xgboost_model)
+
+    # Get uncalibrated probabilities on validation
+    val_proba_uncal = xgb_wrapper.predict_proba(X_val)[:, 1]
+    test_proba_uncal = xgb_wrapper.predict_proba(X_test)[:, 1]
+
+    # Uncalibrated metrics
+    val_brier_uncal = brier_score_loss(y_val, val_proba_uncal)
+    val_logloss_uncal = log_loss(y_val, val_proba_uncal)
+    test_brier_uncal = brier_score_loss(y_test, test_proba_uncal)
+    test_logloss_uncal = log_loss(y_test, test_proba_uncal)
+
+    log.info("Uncalibrated Validation - Brier: %.4f, LogLoss: %.4f", val_brier_uncal, val_logloss_uncal)
+    log.info("Uncalibrated Test - Brier: %.4f, LogLoss: %.4f", test_brier_uncal, test_logloss_uncal)
+
+    # Try isotonic regression first using IsotonicRegression directly
+    calibrated_model = None
+    calibration_method = "isotonic"
+
+    try:
+        # Fit isotonic regression on validation probabilities
+        iso_reg = IsotonicRegression(out_of_bounds="clip")
+        iso_reg.fit(val_proba_uncal, y_val)
+
+        calibrated_model = _IsotonicCalibratedModel(xgb_wrapper, iso_reg)
+        log.info("Isotonic calibration successful")
+    except Exception as e:
+        log.warning("Isotonic calibration failed (%s), falling back to Platt scaling (sigmoid)", e)
+        calibration_method = "sigmoid"
+        try:
+            # Fit Platt scaling (logistic regression) on validation probabilities
+            val_proba_2d = val_proba_uncal.reshape(-1, 1)
+
+            platt = LogisticRegression(solver="lbfgs", max_iter=1000)
+            platt.fit(val_proba_2d, y_val)
+
+            calibrated_model = _PlattCalibratedModel(xgb_wrapper, platt)
+            log.info("Platt scaling (sigmoid) calibration successful")
+        except Exception:
+            log.exception("Both calibration methods failed")
+            # Return uncalibrated wrapper as fallback
+            calibrated_model = xgb_wrapper
+            calibration_method = "none"
+
+    # Get calibrated probabilities
+    if calibration_method != "none":
+        val_proba_cal = calibrated_model.predict_proba(X_val)[:, 1]
+        test_proba_cal = calibrated_model.predict_proba(X_test)[:, 1]
+    else:
+        val_proba_cal = val_proba_uncal
+        test_proba_cal = test_proba_uncal
+
+    # Calibrated metrics
+    val_brier_cal = brier_score_loss(y_val, val_proba_cal)
+    val_logloss_cal = log_loss(y_val, val_proba_cal)
+    test_brier_cal = brier_score_loss(y_test, test_proba_cal)
+    test_logloss_cal = log_loss(y_test, test_proba_cal)
+
+    log.info("Calibrated Validation - Brier: %.4f, LogLoss: %.4f", val_brier_cal, val_logloss_cal)
+    log.info("Calibrated Test - Brier: %.4f, LogLoss: %.4f", test_brier_cal, test_logloss_cal)
+
+    val_calibration_metrics = {
+        "val_brier_uncalibrated": val_brier_uncal,
+        "val_logloss_uncalibrated": val_logloss_uncal,
+        "val_brier_calibrated": val_brier_cal,
+        "val_logloss_calibrated": val_logloss_cal,
+        "val_brier_improvement": val_brier_uncal - val_brier_cal,
+        "val_logloss_improvement": val_logloss_uncal - val_logloss_cal,
+    }
+
+    test_calibration_metrics = {
+        "test_brier_uncalibrated": test_brier_uncal,
+        "test_logloss_uncalibrated": test_logloss_uncal,
+        "test_brier_calibrated": test_brier_cal,
+        "test_logloss_calibrated": test_logloss_cal,
+        "test_brier_improvement": test_brier_uncal - test_brier_cal,
+        "test_logloss_improvement": test_logloss_uncal - test_logloss_cal,
+    }
+
+    return calibrated_model, val_calibration_metrics, test_calibration_metrics
+
+
+def generate_calibration_plot(
+    calibrated_model: Any,
+    X_val: np.ndarray,  # noqa: N803
+    y_val: np.ndarray,
+    X_test: np.ndarray,  # noqa: N803
+    y_test: np.ndarray,
+    output_path: Path,
+) -> None:
+    """Generate and save reliability diagram (calibration plot).
+
+    Args:
+        calibrated_model: Calibrated model with predict_proba method.
+        X_val: Validation features.
+        y_val: Validation labels.
+        X_test: Test features.
+        y_test: Test labels.
+        output_path: Path to save the plot.
+    """
+    try:
+        # Get probabilities
+        val_proba = calibrated_model.predict_proba(X_val)[:, 1]
+        test_proba = calibrated_model.predict_proba(X_test)[:, 1]
+
+        # Compute calibration curves
+        val_fraction_pos, val_mean_pred = calibration_curve(y_val, val_proba, n_bins=10, strategy="uniform")
+        test_fraction_pos, test_mean_pred = calibration_curve(y_test, test_proba, n_bins=10, strategy="uniform")
+
+        # Create plot
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
+
+        # Validation calibration curve
+        ax1.plot(val_mean_pred, val_fraction_pos, "o-", label="Validation (calibrated)", color="blue")
+        ax1.plot([0, 1], [0, 1], "k--", label="Perfect calibration", alpha=0.5)
+        ax1.set_xlabel("Mean Predicted Probability")
+        ax1.set_ylabel("Fraction of Positives")
+        ax1.set_title("Reliability Diagram - Validation")
+        ax1.legend()
+        ax1.grid(True, alpha=0.3)
+
+        # Test calibration curve
+        ax2.plot(test_mean_pred, test_fraction_pos, "o-", label="Test (calibrated)", color="green")
+        ax2.plot([0, 1], [0, 1], "k--", label="Perfect calibration", alpha=0.5)
+        ax2.set_xlabel("Mean Predicted Probability")
+        ax2.set_ylabel("Fraction of Positives")
+        ax2.set_title("Reliability Diagram - Test")
+        ax2.legend()
+        ax2.grid(True, alpha=0.3)
+
+        plt.tight_layout()
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        plt.savefig(output_path, dpi=150, bbox_inches="tight")
+        plt.close()
+
+        log.info("Saved calibration plot to %s", output_path)
+    except Exception as e:
+        log.warning("Failed to generate calibration plot: %s", e)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(f"Calibration plot generation failed: {e}")
+
+
+def select_optimal_threshold(
+    calibrated_model: Any,
+    X_val: np.ndarray,  # noqa: N803
+    y_val: np.ndarray,
+    c_miss: float = C_MISS,
+    c_false: float = C_FALSE,
+) -> tuple[float, dict[str, Any]]:
+    """Select optimal decision threshold by minimizing expected cost on validation split.
+
+    Cost = C_miss * FN + C_false * FP
+
+    Args:
+        calibrated_model: Calibrated model with predict_proba method.
+        X_val: Validation features.
+        y_val: Validation labels.
+        c_miss: Cost of a false negative (missed late delivery).
+        c_false: Cost of a false positive (unnecessary investigation).
+
+    Returns:
+        Tuple of (optimal_threshold, cost_curve_data).
+    """
+    log.info("Selecting optimal threshold on validation split (C_miss=%.0f, C_false=%.0f)...", c_miss, c_false)
+
+    val_proba = calibrated_model.predict_proba(X_val)[:, 1]
+
+    # Evaluate cost across threshold grid
+    thresholds = np.linspace(0.01, 0.99, 99)
+    costs = []
+    fns = []
+    fps = []
+
+    for thresh in thresholds:
+        y_pred = (val_proba >= thresh).astype(int)
+        tn, fp, fn, tp = confusion_matrix(y_val, y_pred, labels=[0, 1]).ravel()
+        cost = c_miss * fn + c_false * fp
+        costs.append(cost)
+        fns.append(fn)
+        fps.append(fp)
+
+    # Find threshold minimizing cost
+    min_cost_idx = np.argmin(costs)
+    optimal_threshold = float(thresholds[min_cost_idx])
+    min_cost = costs[min_cost_idx]
+    min_fn = fns[min_cost_idx]
+    min_fp = fps[min_cost_idx]
+
+    log.info(
+        "Optimal threshold: %.3f (cost=%.2f, FN=%d, FP=%d)",
+        optimal_threshold,
+        min_cost,
+        min_fn,
+        min_fp,
+    )
+
+    cost_curve_data = {
+        "thresholds": thresholds.tolist(),
+        "costs": costs,
+        "false_negatives": fns,
+        "false_positives": fps,
+        "optimal_threshold": optimal_threshold,
+        "min_cost": float(min_cost),
+        "min_fn": int(min_fn),
+        "min_fp": int(min_fp),
+        "c_miss": c_miss,
+        "c_false": c_false,
+    }
+
+    return optimal_threshold, cost_curve_data
+
+
+def evaluate_model_at_threshold(  # noqa: N803 - ML convention uses X
+    calibrated_model: Any,
+    X: np.ndarray,  # noqa: N803
+    y: np.ndarray,
+    threshold: float,
+    prefix: str = "",
+) -> dict[str, float]:
+    """Evaluate calibrated model at a specific threshold.
+
+    Args:
+        calibrated_model: Calibrated model with predict_proba method.
         X: Features.
         y: True labels.
+        threshold: Decision threshold.
         prefix: Prefix for metric names.
 
     Returns:
         Dictionary of metrics.
     """
-    dmatrix = xgb.DMatrix(X)
-    y_pred_proba = model.predict(dmatrix)
-    y_pred = (y_pred_proba >= DEFAULT_THRESHOLD).astype(int)
+    proba = calibrated_model.predict_proba(X)[:, 1]
+    y_pred = (proba >= threshold).astype(int)
 
     metrics = {
-        f"{prefix}auc": roc_auc_score(y, y_pred_proba),
+        f"{prefix}auc": roc_auc_score(y, proba),
         f"{prefix}precision": precision_score(y, y_pred, zero_division=0),
         f"{prefix}recall": recall_score(y, y_pred, zero_division=0),
         f"{prefix}f1": f1_score(y, y_pred, zero_division=0),
-        f"{prefix}avg_precision": average_precision_score(y, y_pred_proba),
+        f"{prefix}avg_precision": average_precision_score(y, proba),
+        f"{prefix}threshold": threshold,
     }
 
     # PR-AUC
-    precision, recall, _ = precision_recall_curve(y, y_pred_proba)
+    precision, recall, _ = precision_recall_curve(y, proba)
     metrics[f"{prefix}pr_auc"] = auc(recall, precision)
 
-    log.info("%s Metrics: %s", prefix.upper(), {k: f"{v:.4f}" for k, v in metrics.items()})
+    # Share of orders flagged
+    metrics[f"{prefix}flag_rate"] = float(np.mean(y_pred))
+
+    log.info("%s Metrics at threshold %.3f: %s", prefix.upper(), threshold, {k: f"{v:.4f}" for k, v in metrics.items()})
     return metrics
 
 
@@ -366,32 +675,68 @@ def get_feature_names_after_preprocessing(preprocessor: ColumnTransformer) -> li
 def save_artifacts(
     preprocessor: ColumnTransformer,
     xgboost_model: xgb.Booster,
+    calibrated_model: Any,
     iso_forest: IsolationForest,
+    optimal_threshold: float,
+    val_calibration_metrics: dict[str, float],
+    test_calibration_metrics: dict[str, float],
+    val_metrics_at_thresh: dict[str, float],
+    test_metrics_at_thresh: dict[str, float],
+    cost_curve_data: dict[str, Any],
 ) -> None:
-    """Save model artifacts to disk.
+    """Save model artifacts and metrics to disk.
 
     Args:
         preprocessor: Fitted preprocessor.
-        xgboost_model: Trained XGBoost model.
+        xgboost_model: Trained XGBoost Booster model.
+        calibrated_model: Calibrated model.
         iso_forest: Trained IsolationForest model.
+        optimal_threshold: Selected optimal threshold.
+        val_calibration_metrics: Calibration metrics on validation.
+        test_calibration_metrics: Calibration metrics on test.
+        val_metrics_at_thresh: Validation metrics at optimal threshold.
+        test_metrics_at_thresh: Test metrics at optimal threshold.
+        cost_curve_data: Cost curve data from threshold selection.
     """
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
 
     joblib.dump(preprocessor, PREPROCESSOR_PATH)
     xgboost_model.save_model(str(XGBOOST_MODEL_PATH))
+    joblib.dump(calibrated_model, XGBOOST_CALIBRATED_PATH)
     joblib.dump(iso_forest, ISOLATION_FOREST_PATH)
 
     log.info("Saved preprocessor to %s", PREPROCESSOR_PATH)
     log.info("Saved XGBoost model to %s", XGBOOST_MODEL_PATH)
+    log.info("Saved calibrated model to %s", XGBOOST_CALIBRATED_PATH)
     log.info("Saved IsolationForest to %s", ISOLATION_FOREST_PATH)
+
+    # Save metrics.json with threshold and version
+    metrics_data = {
+        "model_version": MODEL_VERSION,
+        "optimal_threshold": optimal_threshold,
+        "c_miss": C_MISS,
+        "c_false": C_FALSE,
+        "val_calibration": val_calibration_metrics,
+        "test_calibration": test_calibration_metrics,
+        "val_metrics_at_threshold": val_metrics_at_thresh,
+        "test_metrics_at_threshold": test_metrics_at_thresh,
+        "cost_curve": cost_curve_data,
+    }
+
+    METRICS_JSON_PATH.write_text(json.dumps(metrics_data, indent=2, default=str))
+    log.info("Saved metrics to %s", METRICS_JSON_PATH)
 
 
 def log_to_mlflow(  # noqa: PLR0913, PLR0917
     params: dict[str, Any],
-    val_metrics: dict[str, float],
-    test_metrics: dict[str, float],
+    val_calibration_metrics: dict[str, float],
+    test_calibration_metrics: dict[str, float],
+    val_metrics_at_thresh: dict[str, float],
+    test_metrics_at_thresh: dict[str, float],
+    cost_curve_data: dict[str, Any],
     preprocessor: ColumnTransformer,
     xgboost_model: xgb.Booster,
+    calibrated_model: Any,
     iso_forest: IsolationForest,
     feature_names: list[str],
 ) -> None:
@@ -399,10 +744,14 @@ def log_to_mlflow(  # noqa: PLR0913, PLR0917
 
     Args:
         params: Training parameters.
-        val_metrics: Validation metrics.
-        test_metrics: Test metrics.
+        val_calibration_metrics: Validation calibration metrics.
+        test_calibration_metrics: Test calibration metrics.
+        val_metrics_at_thresh: Validation metrics at optimal threshold.
+        test_metrics_at_thresh: Test metrics at optimal threshold.
+        cost_curve_data: Cost curve data.
         preprocessor: Fitted preprocessor.
         xgboost_model: Trained XGBoost model.
+        calibrated_model: Calibrated model.
         iso_forest: Trained IsolationForest model.
         feature_names: Feature names after preprocessing.
     """
@@ -412,16 +761,32 @@ def log_to_mlflow(  # noqa: PLR0913, PLR0917
         with mlflow.start_run() as run:
             # Log parameters
             mlflow.log_params(params)
+            mlflow.log_param("model_version", MODEL_VERSION)
+            mlflow.log_param("c_miss", C_MISS)
+            mlflow.log_param("c_false", C_FALSE)
+            mlflow.log_param("optimal_threshold", cost_curve_data["optimal_threshold"])
 
-            # Log metrics
-            mlflow.log_metrics(val_metrics)
-            mlflow.log_metrics(test_metrics)
+            # Log calibration metrics
+            mlflow.log_metrics(val_calibration_metrics)
+            mlflow.log_metrics(test_calibration_metrics)
+
+            # Log metrics at optimal threshold
+            mlflow.log_metrics(val_metrics_at_thresh)
+            mlflow.log_metrics(test_metrics_at_thresh)
+
+            # Log cost curve as JSON artifact
+            cost_curve_path = Path("cost_curve.json")
+            cost_curve_path.write_text(json.dumps(cost_curve_data, indent=2, default=str))
+            mlflow.log_artifact(str(cost_curve_path))
 
             # Log preprocessor
             mlflow.sklearn.log_model(preprocessor, "preprocessor")
 
             # Log XGBoost model
             mlflow.xgboost.log_model(xgboost_model, "xgboost_model")
+
+            # Log calibrated model
+            mlflow.sklearn.log_model(calibrated_model, "xgboost_calibrated")
 
             # Log IsolationForest
             mlflow.sklearn.log_model(iso_forest, "isolation_forest")
@@ -434,6 +799,10 @@ def log_to_mlflow(  # noqa: PLR0913, PLR0917
             # Log SHAP summary plot
             if SHAP_SUMMARY_PATH.exists():
                 mlflow.log_artifact(str(SHAP_SUMMARY_PATH))
+
+            # Log calibration plot
+            if CALIBRATION_PLOT_PATH.exists():
+                mlflow.log_artifact(str(CALIBRATION_PLOT_PATH))
 
             log.info("Logged to MLflow run: %s", run.info.run_id)
     except (ImportError, Exception) as e:
@@ -465,9 +834,20 @@ def train_pipeline() -> dict[str, Any]:
     # Train XGBoost
     xgboost_model = train_xgboost(X_train, y_train, X_val, y_val, use_gpu)
 
-    # Evaluate on validation and test
-    val_metrics = evaluate_model(xgboost_model, X_val, y_val, "val_")
-    test_metrics = evaluate_model(xgboost_model, X_test, y_test, "test_")
+    # Calibrate probabilities on validation split
+    calibrated_model, val_calibration_metrics, test_calibration_metrics = calibrate_probabilities(
+        xgboost_model, X_val, y_val, X_test, y_test
+    )
+
+    # Generate calibration plot
+    generate_calibration_plot(calibrated_model, X_val, y_val, X_test, y_test, CALIBRATION_PLOT_PATH)
+
+    # Select optimal threshold on validation split
+    optimal_threshold, cost_curve_data = select_optimal_threshold(calibrated_model, X_val, y_val)
+
+    # Evaluate at optimal threshold
+    val_metrics_at_thresh = evaluate_model_at_threshold(calibrated_model, X_val, y_val, optimal_threshold, "val_")
+    test_metrics_at_thresh = evaluate_model_at_threshold(calibrated_model, X_test, y_test, optimal_threshold, "test_")
 
     # Train IsolationForest
     iso_forest = train_isolation_forest(X_train)
@@ -475,11 +855,22 @@ def train_pipeline() -> dict[str, Any]:
     # Get feature names for SHAP
     feature_names = get_feature_names_after_preprocessing(preprocessor)
 
-    # Generate SHAP summary plot
+    # Generate SHAP summary plot (using original XGBoost model for SHAP)
     generate_shap_summary(xgboost_model, X_train, feature_names, SHAP_SUMMARY_PATH)
 
     # Save artifacts
-    save_artifacts(preprocessor, xgboost_model, iso_forest)
+    save_artifacts(
+        preprocessor,
+        xgboost_model,
+        calibrated_model,
+        iso_forest,
+        optimal_threshold,
+        val_calibration_metrics,
+        test_calibration_metrics,
+        val_metrics_at_thresh,
+        test_metrics_at_thresh,
+        cost_curve_data,
+    )
 
     # Prepare params for MLflow
     params = {
@@ -502,12 +893,28 @@ def train_pipeline() -> dict[str, Any]:
     }
 
     # Log to MLflow
-    log_to_mlflow(params, val_metrics, test_metrics, preprocessor, xgboost_model, iso_forest, feature_names)
+    log_to_mlflow(
+        params,
+        val_calibration_metrics,
+        test_calibration_metrics,
+        val_metrics_at_thresh,
+        test_metrics_at_thresh,
+        cost_curve_data,
+        preprocessor,
+        xgboost_model,
+        calibrated_model,
+        iso_forest,
+        feature_names,
+    )
 
     log.info("Training pipeline completed successfully")
     return {
-        "val_metrics": val_metrics,
-        "test_metrics": test_metrics,
+        "val_calibration_metrics": val_calibration_metrics,
+        "test_calibration_metrics": test_calibration_metrics,
+        "val_metrics_at_threshold": val_metrics_at_thresh,
+        "test_metrics_at_threshold": test_metrics_at_thresh,
+        "optimal_threshold": optimal_threshold,
+        "model_version": MODEL_VERSION,
         "best_iteration": xgboost_model.best_iteration,
         "use_gpu": use_gpu,
     }
@@ -530,3 +937,4 @@ if __name__ == "__main__":
     except Exception:
         log.exception("Training pipeline failed")
         sys.exit(1)
+

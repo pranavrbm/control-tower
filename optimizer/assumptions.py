@@ -59,6 +59,23 @@ def load_expected_delay_by_mode(path: Path = DEFAULT_DELAY_STATS_PATH) -> dict[s
 
 
 # =============================================================================
+# THRESHOLD OPTIMIZATION COST PARAMETERS
+# =============================================================================
+
+# Cost of a missed late delivery (false negative).
+# Rationale: Average SLA penalty exposure of a late order.
+# Based on typical order value ($5000) * SLA penalty rate (10%/day) * expected delay (5 days)
+# = $2500 per missed late order. This represents the cost of NOT flagging an order that ends up late.
+C_MISS: Final[float] = 2500.0
+
+# Cost of a false alarm (false positive).
+# Rationale: Cost of an unnecessary investigation or mitigation attempt.
+# Includes analyst time (~$200) + potential expedite shipping cost on non-late order (~$800)
+# = $1000 per false alarm. This represents the cost of flagging an order that would have been on time.
+C_FALSE: Final[float] = 1000.0
+
+
+# =============================================================================
 # SLA PENALTY MODEL
 # =============================================================================
 

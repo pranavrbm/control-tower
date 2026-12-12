@@ -2,27 +2,38 @@
 
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import joblib
 import numpy as np
 import pandas as pd
 import pytest
 import xgboost as xgb
 from sklearn.ensemble import IsolationForest
+from sklearn.isotonic import IsotonicRegression
+from sklearn.linear_model import LogisticRegression
 
 from ml.data import FEATURE_COLUMNS, TARGET_COLUMN
 from ml.predict import predict_risk
 from ml.train import (
+    _IsotonicCalibratedModel,
+    _PlattCalibratedModel,
+    _XGBoostWrapper,
+    calibrate_probabilities,
     create_preprocessor,
     detect_gpu,
-    evaluate_model,
+    evaluate_model_at_threshold,
+    generate_calibration_plot,
     generate_shap_summary,
     get_feature_names_after_preprocessing,
     prepare_features,
+    select_optimal_threshold,
     train_isolation_forest,
     train_xgboost,
 )
+from optimizer.assumptions import C_FALSE, C_MISS
 from schemas import RiskResult
 
 
@@ -119,21 +130,99 @@ class TestTrainXGBoost:
         assert model.best_iteration > 0
 
 
-class TestEvaluateModel:
-    """Tests for evaluate_model function."""
+class TestXGBoostWrapper:
+    """Tests for _XGBoostWrapper class."""
 
-    def test_evaluate_model_returns_metrics(self, sample_data: tuple) -> None:
-        """Test that evaluate_model returns all expected metrics."""
+    def test_wrapper_predict_proba(self, sample_data: tuple) -> None:
+        """Test that wrapper returns correct probability shape."""
         train_df, val_df, _ = sample_data
         X_train, y_train, X_val, y_val, _, _, _ = prepare_features(train_df, val_df, train_df)
 
         model = train_xgboost(X_train, y_train, X_val, y_val, use_gpu=False)
-        metrics = evaluate_model(model, X_val, y_val, "test_")
+        wrapper = _XGBoostWrapper(model)
 
-        expected_keys = {"test_auc", "test_precision", "test_recall", "test_f1", "test_avg_precision", "test_pr_auc"}
-        assert set(metrics.keys()) == expected_keys
-        for v in metrics.values():
-            assert 0.0 <= v <= 1.0
+        proba = wrapper.predict_proba(X_val)
+        assert proba.shape == (X_val.shape[0], 2)
+        assert np.allclose(proba.sum(axis=1), 1.0)
+
+
+class TestCalibration:
+    """Tests for probability calibration."""
+
+    def test_calibrate_probabilities_isotonic(self, sample_data: tuple) -> None:
+        """Test isotonic calibration on validation split."""
+        train_df, val_df, test_df = sample_data
+        X_train, y_train, X_val, y_val, X_test, y_test, _ = prepare_features(
+            train_df, val_df, test_df
+        )
+
+        model = train_xgboost(X_train, y_train, X_val, y_val, use_gpu=False)
+        calibrated_model, val_metrics, test_metrics = calibrate_probabilities(
+            model, X_val, y_val, X_test, y_test
+        )
+
+        # Check calibrated model is returned
+        assert calibrated_model is not None
+        assert hasattr(calibrated_model, "predict_proba")
+
+        # Check metrics structure
+        assert "val_brier_uncalibrated" in val_metrics
+        assert "val_brier_calibrated" in val_metrics
+        assert "test_brier_uncalibrated" in test_metrics
+        assert "test_brier_calibrated" in test_metrics
+
+        # Brier score should be valid
+        assert 0.0 <= val_metrics["val_brier_uncalibrated"] <= 1.0
+        assert 0.0 <= val_metrics["val_brier_calibrated"] <= 1.0
+
+    def test_calibration_plot_generation(self, sample_data: tuple, tmp_path: Path) -> None:
+        """Test calibration plot generation."""
+        train_df, val_df, test_df = sample_data
+        X_train, y_train, X_val, y_val, X_test, y_test, _ = prepare_features(
+            train_df, val_df, test_df
+        )
+
+        model = train_xgboost(X_train, y_train, X_val, y_val, use_gpu=False)
+        calibrated_model, _, _ = calibrate_probabilities(model, X_val, y_val, X_test, y_test)
+
+        output_path = tmp_path / "calibration.png"
+        generate_calibration_plot(calibrated_model, X_val, y_val, X_test, y_test, output_path)
+
+        assert output_path.exists()
+        assert output_path.stat().st_size > 0
+
+
+class TestThresholdSelection:
+    """Tests for optimal threshold selection."""
+
+    def test_select_optimal_threshold(self, sample_data: tuple) -> None:
+        """Test threshold selection by cost minimization."""
+        train_df, val_df, test_df = sample_data
+        X_train, y_train, X_val, y_val, X_test, y_test, _ = prepare_features(
+            train_df, val_df, test_df
+        )
+
+        model = train_xgboost(X_train, y_train, X_val, y_val, use_gpu=False)
+        calibrated_model, _, _ = calibrate_probabilities(model, X_val, y_val, X_test, y_test)
+
+        threshold, cost_curve = select_optimal_threshold(calibrated_model, X_val, y_val)
+
+        # Check threshold is valid
+        assert 0.0 < threshold < 1.0
+
+        # Check cost curve structure
+        assert "thresholds" in cost_curve
+        assert "costs" in cost_curve
+        assert "optimal_threshold" in cost_curve
+        assert "c_miss" in cost_curve
+        assert "c_false" in cost_curve
+
+        # Costs should match C_MISS and C_FALSE
+        assert cost_curve["c_miss"] == C_MISS
+        assert cost_curve["c_false"] == C_FALSE
+
+        # Optimal threshold should match returned threshold
+        assert cost_curve["optimal_threshold"] == threshold
 
 
 class TestTrainIsolationForest:
@@ -235,6 +324,7 @@ class TestPredictRisk:
                 "order_hour": [10] * n_rows,
                 TARGET_COLUMN: [0] * n_rows,
                 "order_datetime": dates,
+                "delay_days": [0] * n_rows,
             }
         )
 
@@ -266,15 +356,21 @@ class TestPredictRisk:
                 return mock_preprocessor
             elif "isolation_forest" in str(path):
                 return mock_iso
+            elif "calibrated" in str(path):
+                # Return a mock calibrated model
+                mock_cal = MagicMock()
+                mock_cal.predict_proba.return_value = np.array([[0.25, 0.75]])
+                return mock_cal
             return MagicMock()
 
         mock_joblib_load.side_effect = joblib_load_side_effect
         mock_booster.return_value = mock_model
         mock_explainer.return_value = mock_shap_explainer
 
-        # Also need to mock drop_leakage_columns and engineer_features
+        # Also need to mock drop_leakage_columns, compute_delay_days, and engineer_features
         with (
             patch("ml.predict.drop_leakage_columns", return_value=mock_clean),
+            patch("ml.predict.compute_delay_days", return_value=mock_df),
             patch("ml.predict.engineer_features", return_value=mock_features),
         ):
             result = predict_risk(0)
@@ -303,9 +399,17 @@ class TestIntegration:
         # Train XGBoost
         model = train_xgboost(X_train, y_train, X_val, y_val, use_gpu=False)
 
-        # Evaluate
-        val_metrics = evaluate_model(model, X_val, y_val, "val_")
-        test_metrics = evaluate_model(model, X_test, y_test, "test_")
+        # Calibrate
+        calibrated_model, val_cal_metrics, test_cal_metrics = calibrate_probabilities(
+            model, X_val, y_val, X_test, y_test
+        )
+
+        # Select threshold
+        threshold, cost_curve = select_optimal_threshold(calibrated_model, X_val, y_val)
+
+        # Evaluate at threshold
+        val_metrics = evaluate_model_at_threshold(calibrated_model, X_val, y_val, threshold, "val_")
+        test_metrics = evaluate_model_at_threshold(calibrated_model, X_test, y_test, threshold, "test_")
 
         # Train IsolationForest
         train_isolation_forest(X_train)
@@ -320,9 +424,71 @@ class TestIntegration:
         # Verify outputs
         assert output_path.exists()
         assert model.best_iteration is not None
-        assert all(0 <= v <= 1 for v in val_metrics.values())
-        assert all(0 <= v <= 1 for v in test_metrics.values())
+        assert 0.0 < threshold < 1.0
+        assert "val_auc" in val_metrics
+        assert "test_auc" in test_metrics
+
+
+class TestCalibrationModelsPickling:
+    """Tests that calibration model classes can be pickled/unpickled."""
+
+    def test_isotonic_calibrated_model_pickling(self, sample_data: tuple) -> None:
+        """Test _IsotonicCalibratedModel can be pickled and unpickled."""
+        train_df, val_df, _ = sample_data
+        X_train, y_train, X_val, y_val, _, _, _ = prepare_features(train_df, val_df, train_df)
+
+        model = train_xgboost(X_train, y_train, X_val, y_val, use_gpu=False)
+        wrapper = _XGBoostWrapper(model)
+
+        iso_reg = IsotonicRegression(out_of_bounds="clip")
+        proba = wrapper.predict_proba(X_val)[:, 1]
+        iso_reg.fit(proba, y_val)
+
+        calibrated_model = _IsotonicCalibratedModel(wrapper, iso_reg)
+
+        with tempfile.NamedTemporaryFile(suffix=".joblib", delete=False) as f:
+            temp_path = Path(f.name)
+
+        try:
+            joblib.dump(calibrated_model, temp_path)
+            loaded_model = joblib.load(temp_path)
+
+            # Test that loaded model works
+            proba = loaded_model.predict_proba(X_val[:5])
+            assert proba.shape == (5, 2)
+            assert np.allclose(proba.sum(axis=1), 1.0)
+        finally:
+            temp_path.unlink(missing_ok=True)
+
+    def test_platt_calibrated_model_pickling(self, sample_data: tuple) -> None:
+        """Test _PlattCalibratedModel can be pickled and unpickled."""
+        train_df, val_df, _ = sample_data
+        X_train, y_train, X_val, y_val, _, _, _ = prepare_features(train_df, val_df, train_df)
+
+        model = train_xgboost(X_train, y_train, X_val, y_val, use_gpu=False)
+        wrapper = _XGBoostWrapper(model)
+
+        platt = LogisticRegression(solver="lbfgs", max_iter=1000)
+        proba = wrapper.predict_proba(X_val)[:, 1].reshape(-1, 1)
+        platt.fit(proba, y_val)
+
+        calibrated_model = _PlattCalibratedModel(wrapper, platt)
+
+        with tempfile.NamedTemporaryFile(suffix=".joblib", delete=False) as f:
+            temp_path = Path(f.name)
+
+        try:
+            joblib.dump(calibrated_model, temp_path)
+            loaded_model = joblib.load(temp_path)
+
+            # Test that loaded model works
+            proba = loaded_model.predict_proba(X_val[:5])
+            assert proba.shape == (5, 2)
+            assert np.allclose(proba.sum(axis=1), 1.0)
+        finally:
+            temp_path.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+

@@ -5,6 +5,7 @@ Provides inference functionality using trained models.
 
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 from typing import Any, Final, Literal
@@ -15,7 +16,18 @@ import pandas as pd
 import shap
 import xgboost as xgb
 
-from ml.data import FEATURE_COLUMNS, drop_leakage_columns, engineer_features, load_raw_data
+from ml.data import (
+    FEATURE_COLUMNS,
+    compute_delay_days,
+    drop_leakage_columns,
+    engineer_features,
+    load_raw_data,
+)
+from ml.train import (
+    _IsotonicCalibratedModel,  # noqa: F401 - needed for unpickling
+    _PlattCalibratedModel,  # noqa: F401 - needed for unpickling
+    _XGBoostWrapper,  # noqa: F401 - needed for unpickling
+)
 from schemas import RiskResult, ShapDriver
 
 log = logging.getLogger(__name__)
@@ -24,13 +36,39 @@ log = logging.getLogger(__name__)
 MODEL_DIR: Final[Path] = Path("models")
 PREPROCESSOR_PATH: Final[Path] = MODEL_DIR / "preprocessor.joblib"
 XGBOOST_MODEL_PATH: Final[Path] = MODEL_DIR / "xgboost_model.json"
+XGBOOST_CALIBRATED_PATH: Final[Path] = MODEL_DIR / "xgboost_calibrated.joblib"
 ISOLATION_FOREST_PATH: Final[Path] = MODEL_DIR / "isolation_forest.joblib"
+METRICS_JSON_PATH: Final[Path] = MODEL_DIR / "metrics.json"
 
 # CLI argument constant
 MIN_CLI_ARGS: Final[int] = 2
 
+# Fallback threshold when metrics.json is missing
+FALLBACK_THRESHOLD: Final[float] = 0.35
+
 # Global model cache (loaded on first use) - using dict to avoid PLW0603
 _model_cache: dict[str, Any] = {}
+
+
+def _load_threshold() -> float:
+    """Load optimal threshold from metrics.json, fallback to 0.35.
+
+    Returns:
+        Optimal threshold for classification.
+    """
+    if METRICS_JSON_PATH.exists():
+        try:
+            with METRICS_JSON_PATH.open() as f:
+                metrics = json.load(f)
+            threshold = metrics.get("optimal_threshold")
+            if threshold is not None:
+                log.info("Loaded optimal threshold %.3f from %s", threshold, METRICS_JSON_PATH)
+                return float(threshold)
+        except (json.JSONDecodeError, OSError, KeyError, ValueError) as e:
+            log.warning("Failed to load threshold from %s: %s", METRICS_JSON_PATH, e)
+
+    log.info("Using fallback threshold %.2f", FALLBACK_THRESHOLD)
+    return FALLBACK_THRESHOLD
 
 
 def _load_models() -> None:
@@ -41,23 +79,42 @@ def _load_models() -> None:
     log.info("Loading model artifacts from %s", MODEL_DIR)
 
     _model_cache["_preprocessor"] = joblib.load(PREPROCESSOR_PATH)
-    _model_cache["_xgboost_model"] = xgb.Booster()
-    _model_cache["_xgboost_model"].load_model(str(XGBOOST_MODEL_PATH))
+
+    # Load calibrated model if available, otherwise fall back to XGBoost Booster
+    if XGBOOST_CALIBRATED_PATH.exists():
+        _model_cache["_calibrated_model"] = joblib.load(XGBOOST_CALIBRATED_PATH)
+        _model_cache["_xgboost_model"] = None  # Not needed for prediction
+        log.info("Loaded calibrated model from %s", XGBOOST_CALIBRATED_PATH)
+    else:
+        # Fallback to raw XGBoost model
+        _model_cache["_xgboost_model"] = xgb.Booster()
+        _model_cache["_xgboost_model"].load_model(str(XGBOOST_MODEL_PATH))
+        _model_cache["_calibrated_model"] = None
+        log.info("Loaded raw XGBoost model from %s (no calibrated model found)", XGBOOST_MODEL_PATH)
+
     _model_cache["_iso_forest"] = joblib.load(ISOLATION_FOREST_PATH)
 
     # Get feature names after preprocessing
     _model_cache["_feature_names"] = list(_model_cache["_preprocessor"].get_feature_names_out())
 
+    # Load threshold
+    _model_cache["_threshold"] = _load_threshold()
+
     # Create SHAP explainer (may fail on Windows due to App Control)
-    try:
-        _model_cache["_shap_explainer"] = shap.TreeExplainer(_model_cache["_xgboost_model"])
-        log.info("SHAP explainer created successfully")
-    except (ImportError, Exception) as e:
-        if "_cext" in str(e) or "DLL load failed" in str(e):
-            log.warning("SHAP C extension not available (Windows App Control), SHAP explanations will use fallback: %s", e)
-        else:
-            log.warning("Failed to create SHAP explainer: %s", e)
+    # Only create for raw XGBoost model (SHAP doesn't work with calibrated wrapper)
+    if _model_cache["_xgboost_model"] is not None:
+        try:
+            _model_cache["_shap_explainer"] = shap.TreeExplainer(_model_cache["_xgboost_model"])
+            log.info("SHAP explainer created successfully")
+        except (ImportError, Exception) as e:
+            if "_cext" in str(e) or "DLL load failed" in str(e):
+                log.warning("SHAP C extension not available (Windows App Control), SHAP explanations will use fallback: %s", e)
+            else:
+                log.warning("Failed to create SHAP explainer: %s", e)
+            _model_cache["_shap_explainer"] = None
+    else:
         _model_cache["_shap_explainer"] = None
+        log.info("SHAP explainer not created (using calibrated model)")
 
     log.info("Models loaded successfully")
 
@@ -74,8 +131,9 @@ def _get_order_features(order_id: int | str) -> pd.Series:
     Raises:
         ValueError: If order_id not found in data.
     """
-    # Load raw data and engineer features
+    # Load raw data and engineer features (must compute delay_days before dropping leakage)
     raw_df = load_raw_data(Path("data/raw/DataCoSupplyChainDataset.csv"))
+    raw_df = compute_delay_days(raw_df)
     df_clean = drop_leakage_columns(raw_df)
     df_features = engineer_features(df_clean)
 
@@ -115,16 +173,20 @@ def predict_risk(order_id: int | str) -> RiskResult:
 
     # Preprocess
     preprocessor = _model_cache["_preprocessor"]
+    calibrated_model = _model_cache["_calibrated_model"]
     xgboost_model = _model_cache["_xgboost_model"]
     iso_forest = _model_cache["_iso_forest"]
     feature_names = _model_cache["_feature_names"]
     shap_explainer = _model_cache.get("_shap_explainer")
 
     X = preprocessor.transform(features.to_frame().T)
-    dmatrix = xgb.DMatrix(X)
 
-    # Predict probability
-    probability = float(xgboost_model.predict(dmatrix)[0])
+    # Predict probability using calibrated model if available, else raw XGBoost
+    if calibrated_model is not None:
+        probability = float(calibrated_model.predict_proba(X)[:, 1][0])
+    else:
+        dmatrix = xgb.DMatrix(X)
+        probability = float(xgboost_model.predict(dmatrix)[0])
 
     # Anomaly score (lower = more anomalous)
     anomaly_score = float(iso_forest.score_samples(X)[0])
@@ -149,8 +211,14 @@ def predict_risk(order_id: int | str) -> RiskResult:
 
     # Fallback: use feature importance from model if SHAP unavailable
     if not top_reasons:
-        # Get feature importance from XGBoost model
-        importance_dict = xgboost_model.get_score(importance_type="gain")
+        if xgboost_model is not None:
+            importance_dict = xgboost_model.get_score(importance_type="gain")
+        elif calibrated_model is not None and hasattr(calibrated_model, "estimator"):
+            # Try to get importance from base estimator if available
+            importance_dict = {}
+        else:
+            importance_dict = {}
+
         # Map to feature names
         for feat_name, importance in sorted(importance_dict.items(), key=lambda x: x[1], reverse=True)[:3]:
             top_reasons.append(f"{feat_name} contributes to late delivery risk (gain: {importance:.3f})")
@@ -169,6 +237,30 @@ def predict_risk(order_id: int | str) -> RiskResult:
         top_3_shap_reasons=top_reasons,
         shap_drivers=shap_drivers,
     )
+
+
+def get_threshold() -> float:
+    """Get the current decision threshold.
+
+    Returns:
+        The optimal threshold from metrics.json or fallback.
+    """
+    _load_models()
+    return _model_cache.get("_threshold", FALLBACK_THRESHOLD)
+
+
+def is_high_risk(order_id: int | str) -> tuple[bool, float]:
+    """Check if an order is high risk based on the optimal threshold.
+
+    Args:
+        order_id: Order identifier.
+
+    Returns:
+        Tuple of (is_high_risk, probability).
+    """
+    result = predict_risk(order_id)
+    threshold = get_threshold()
+    return result.probability >= threshold, result.probability
 
 
 def predict_batch(order_ids: list[int | str]) -> list[RiskResult]:
@@ -205,8 +297,12 @@ if __name__ == "__main__":
             parsed_ids.append(oid)
 
     results = predict_batch(parsed_ids)
+    threshold = get_threshold()
+    print(f"Decision threshold: {threshold:.3f}")
     for result in results:
-        print(f"Order {result.order_id}: P(late)={result.probability:.4f}, "
+        risk_flag = "HIGH RISK" if result.probability >= threshold else "OK"
+        print(f"Order {result.order_id}: P(late)={result.probability:.4f} [{risk_flag}], "
               f"Anomaly={result.anomaly_score:.4f}")
         for reason in result.top_3_shap_reasons:
             print(f"  - {reason}")
+

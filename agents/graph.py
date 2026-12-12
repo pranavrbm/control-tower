@@ -5,8 +5,10 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import json
 import logging
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -30,6 +32,31 @@ from schemas import ApprovalDecision
 # Type alias for the compiled graph
 
 log = logging.getLogger(__name__)
+
+# Default threshold fallback when metrics.json is missing
+FALLBACK_THRESHOLD: float = 0.35
+METRICS_JSON_PATH: Path = Path("models/metrics.json")
+
+
+def load_optimal_threshold() -> float:
+    """Load optimal threshold from models/metrics.json.
+
+    Returns:
+        Optimal threshold from calibration, or fallback (0.35) if file missing/invalid.
+    """
+    if METRICS_JSON_PATH.exists():
+        try:
+            with METRICS_JSON_PATH.open() as f:
+                metrics = json.load(f)
+            threshold = metrics.get("optimal_threshold")
+            if threshold is not None:
+                log.info("Loaded optimal threshold %.3f from %s", threshold, METRICS_JSON_PATH)
+                return float(threshold)
+        except (json.JSONDecodeError, OSError, KeyError, ValueError) as e:
+            log.warning("Failed to load threshold from %s: %s", METRICS_JSON_PATH, e)
+
+    log.info("Using fallback threshold %.2f", FALLBACK_THRESHOLD)
+    return FALLBACK_THRESHOLD
 
 # ============================================================================
 # Langfuse Tracing Helper
@@ -229,7 +256,7 @@ async def run_workflow(  # noqa: PLR0913, PLR0917
     *,
     use_fake_llm: bool = False,
     max_budget_usd: float = 15000.0,
-    risk_threshold: float = 0.35,
+    risk_threshold: float | None = None,
     graph: CompiledStateGraph[Any, Any, Any, Any] | None = None,
 ) -> dict[str, Any]:
     """Run the Control Tower workflow for an order.
@@ -240,6 +267,7 @@ async def run_workflow(  # noqa: PLR0913, PLR0917
         use_fake_llm: If True, use FakeLLM for testing (no API calls).
         max_budget_usd: Maximum mitigation budget in USD.
         risk_threshold: Probability threshold for high-risk classification.
+            If None, loads optimal threshold from models/metrics.json (fallback 0.35).
         graph: Optional pre-compiled graph (uses default if not provided).
 
     Returns:
@@ -247,6 +275,10 @@ async def run_workflow(  # noqa: PLR0913, PLR0917
     """
     if graph is None:
         graph = get_default_graph()
+
+    # Load optimal threshold if not explicitly provided
+    if risk_threshold is None:
+        risk_threshold = load_optimal_threshold()
 
     initial_state = get_initial_state(
         order_id=order_id,
@@ -342,12 +374,17 @@ async def _run_demo() -> None:  # noqa: PLR0915
     print()
 
     # Run workflow - this will pause at approval_gate
+    # Use optimal threshold from metrics.json (or fallback)
+    risk_threshold = load_optimal_threshold()
+    print(f"Using risk threshold: {risk_threshold:.3f}")
+    print()
+
     result = await run_workflow(
         order_id=order_id,
         thread_id=thread_id,
         use_fake_llm=True,
         max_budget_usd=15000.0,
-        risk_threshold=0.35,
+        risk_threshold=risk_threshold,
     )
 
     # Check if workflow paused at interrupt
@@ -425,6 +462,9 @@ async def _run_demo() -> None:  # noqa: PLR0915
 
 def main() -> int:
     """CLI entrypoint for the agents graph module."""
+    # Pre-load threshold for help text
+    default_threshold = load_optimal_threshold()
+
     parser = argparse.ArgumentParser(description="Control Tower LangGraph Workflow")
     parser.add_argument(
         "--demo",
@@ -452,8 +492,8 @@ def main() -> int:
     parser.add_argument(
         "--threshold",
         type=float,
-        default=0.35,
-        help="Risk threshold (default: 0.35)",
+        default=default_threshold,
+        help=f"Risk threshold (default: {default_threshold:.3f} from models/metrics.json, or 0.35 fallback)",
     )
     args = parser.parse_args()
 

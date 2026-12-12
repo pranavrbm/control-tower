@@ -27,7 +27,7 @@ class WorkflowRunRequest(BaseModel):
 
     order_id: int | str = Field(..., description="Order identifier to process")
     thread_id: str | None = Field(default=None, description="Optional thread ID for checkpointing")
-    risk_threshold: float = Field(default=0.35, ge=0.0, le=1.0, description="Risk threshold for high-risk classification")
+    risk_threshold: float | None = Field(default=None, ge=0.0, le=1.0, description="Risk threshold for high-risk classification (default: loads from models/metrics.json, fallback 0.35)")
     max_budget_usd: float = Field(default=15000.0, ge=0.0, description="Maximum mitigation budget in USD")
     use_fake_llm: bool = Field(default=False, description="Use FakeLLM for testing (no API calls)")
 
