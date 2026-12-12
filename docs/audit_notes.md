@@ -432,3 +432,105 @@ uv run python main.py
 | **MCP Server** | `uv run python -m mcp_servers.supply_chain_server` | `mcp_servers/supply_chain_server.py::main()` |
 | **Benchmark** | `uv run python -m eval.benchmark` | `eval/benchmark.py::main()` |
 | **Simulator** | `uv run python -m sim.simulator` | `sim/simulator.py::main()` |
+
+---
+
+## SCMS Columns: Read-Only Analysis of `data/raw/SCMS_Delivery_History_Dataset.csv` and `data/raw/Supply_Chain_Shipment_Pricing_Data.csv`
+
+**Important finding:** Both files are **identical** (10,324 rows × 33 columns, same data).
+
+### File Overview
+
+| Metric | Value |
+|--------|-------|
+| Shape | (10324, 33) |
+| Date range (scheduled) | 2006-05-02 to 2015-12-31 |
+| Date range (delivered) | 2006-05-02 to 2015-09-14 |
+| Rows with both scheduled & delivered date | 10,324 (100%) |
+| Delay range (delivered - scheduled) | -372 to +192 days (negative = early delivery) |
+
+### Column Schema (33 columns)
+
+| Column | Dtype | Missing |
+|--------|-------|---------|
+| id | int64 | 0 |
+| project code | str | 0 |
+| pq # | str | 0 |
+| po / so # | str | 0 |
+| asn/dn # | str | 0 |
+| country | str | 0 |
+| managed by | str | 0 |
+| fulfill via | str | 0 |
+| vendor inco term | str | 0 |
+| **shipment mode** | str | **360 (3.5%)** |
+| pq first sent to client date | str | 0 |
+| po sent to vendor date | str | 0 |
+| scheduled delivery date | str | 0 |
+| delivered to client date | str | 0 |
+| delivery recorded date | str | 0 |
+| product group | str | 0 |
+| sub classification | str | 0 |
+| vendor | str | 0 |
+| item description | str | 0 |
+| molecule/test type | str | 0 |
+| brand | str | 0 |
+| dosage | str | 1,736 |
+| dosage form | str | 0 |
+| unit of measure (per pack) | int64 | 0 |
+| line item quantity | int64 | 0 |
+| line item value | float64 | 0 |
+| pack price | float64 | 0 |
+| unit price | float64 | 0 |
+| manufacturing site | str | 0 |
+| first line designation | bool | 0 |
+| weight (kilograms) | str | 0 |
+| **freight cost (usd)** | str | 0 |
+| line item insurance (usd) | float64 | 287 |
+
+### Shipment Mode Distribution
+
+| Mode | Count | % |
+|------|-------|---|
+| Air | 6,113 | 59.2% |
+| Truck | 2,830 | 27.4% |
+| Air Charter | 650 | 6.3% |
+| Ocean | 371 | 3.6% |
+| NaN | 360 | 3.5% |
+
+### Freight Cost Analysis
+
+- **Numeric freight cost rows:** 6,198 / 10,324 (**60.0%**)
+- **Non-numeric values** (4,126 rows): "Freight Included in Commodity Cost", "See ASN-XX (ID#:XXXX)", "Invoiced Separately"
+- **Freight cost as share of line item value** (6,186 rows with both numeric):
+  - Mean: **25.48×** (heavily skewed by outliers)
+  - Median: **0.106** (10.6% of line item value)
+  - Min: 0.01%, Max: 134,494×
+  - Std: 1,711.7
+
+### Delivery Delay by Shipment Mode
+
+| Mode | N | Mean Delay (days) | Median | Min | Max |
+|------|---|-------------------|--------|-----|-----|
+| Air | 6,113 | -3.8 (early) | 0 | -169 | 192 |
+| Truck | 2,830 | -9.9 (early) | 0 | -372 | 113 |
+| Air Charter | 650 | -19.0 (early) | -13 | -155 | 105 |
+| Ocean | 371 | +5.9 (late) | 0 | -80 | 127 |
+
+*Negative = delivered early; Positive = delivered late*
+
+### Vendor On-Time Rate (delivered ≤ scheduled)
+
+- **Overall:** 9,138 / 10,324 = **88.5%**
+- Top vendors (≥5 shipments): range from 85.7% to 100%
+
+---
+
+### Coverage Comparison for Key Metrics
+
+| Metric | Better File | Reason |
+|--------|-------------|--------|
+| **Freight cost as share of line item value** | **Both equal** | Both files identical; 60% numeric freight cost, line item value 100% present |
+| **Delivery delay by shipment mode** | **Both equal** | Both files identical; 100% have both scheduled & delivered dates, 4 shipment modes |
+| **Vendor on-time rate** | **Both equal** | Both files identical; 100% have both dates, 73 unique vendors with ≥5 shipments each |
+
+**Note:** Since both CSV files contain identical data, neither has better coverage. The dataset provides good coverage for all three metrics (60% freight cost numeric, 100% date pairs, 88.5% overall on-time rate).
