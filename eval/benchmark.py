@@ -99,8 +99,8 @@ PolicyName = Literal[
     "oracle",
 ]
 
-# Columns that decision code is FORBIDDEN from accessing
-FORBIDDEN_DECISION_COLUMNS = frozenset({"late_delivery_risk", "delay_days"})
+# Columns that decision code is FORBIDDEN from accessing (OrderRecord attribute names)
+FORBIDDEN_DECISION_COLUMNS = frozenset({"actual_late", "actual_delay_days"})
 
 
 def _verify_no_forbidden_columns(func_name: str, order: Any) -> None:
@@ -109,15 +109,14 @@ def _verify_no_forbidden_columns(func_name: str, order: Any) -> None:
     This is a runtime check to enforce the rule that decision code
     must only use feature columns + calibrated probability.
     """
-    if hasattr(order, "__dict__"):
-        for col in FORBIDDEN_DECISION_COLUMNS:
-            if hasattr(order, col):
-                raise RuntimeError(
-                    f"DECISION FUNCTION VIOLATION: {func_name} received OrderRecord with "
-                    f"forbidden column '{col}'. Decision code must only use feature columns "
-                    f"and calibrated predicted probability. Forbidden columns are only for "
-                    f"computing realized outcomes."
-                )
+    for col in FORBIDDEN_DECISION_COLUMNS:
+        if hasattr(order, col):
+            raise RuntimeError(
+                f"DECISION FUNCTION VIOLATION: {func_name} received OrderRecord with "
+                f"forbidden column '{col}'. Decision code must only use feature columns "
+                f"and calibrated predicted probability. Forbidden columns are only for "
+                f"computing realized outcomes."
+            )
 
 
 # =============================================================================

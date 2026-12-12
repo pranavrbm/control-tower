@@ -95,7 +95,7 @@ Results from `reports/eval_summary.json` (10 orders, deterministic `FakeLLM`):
 | **Always Expedite** (naive heuristic) | 157.99 | 63.20 | **221.19** | 4.8 | 4 |
 | **Control Tower** (optimized) | 0.00 | 157.99 | **157.99** | 0.0 | 0 |
 
-> **Key Finding**: The Control Tower's MILP optimizer correctly identifies that *no mitigation* is optimal for this synthetic dataset (expedite costs exceed penalty savings). Versus the naive "always expedite" heuristic, it achieves **28.57% total objective savings** ($221.19 → $157.99) by avoiding wasteful expedite spend.
+> **Key Finding**: The Control Tower's MILP optimizer correctly identifies that *no mitigation* is optimal for this synthetic dataset (expedite costs exceed penalty savings). Versus the naive "always expedite" heuristic, it avoids wasteful expedite spend, achieving the same objective as no mitigation ($157.99 vs $221.19).
 
 ```json
 {
