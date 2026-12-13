@@ -92,6 +92,8 @@ TIE_TOLERANCE: float = 1e-6
 
 # Sensitivity grid
 PENALTY_RATE_GRID: list[float] = [
+    0.01,
+    0.02,
     0.05,
     0.10,
     0.25,
@@ -265,6 +267,35 @@ class BreakEvenResult:
     fixed_fee_multiplier: float
     break_even_penalty_rate: float | None  # None if never beats no_action
     full_system_beats_no_action: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ActionUsageStats:
+    """Action usage statistics for a policy."""
+
+    action_type: str
+    count: int
+    total_cost_usd: float
+    total_delay_reduction_days: float
+
+
+@dataclass(frozen=True, slots=True)
+class EqualFlagVolumeResult:
+    """Comparison at equal flag volume."""
+
+    policy_a_name: str
+    policy_b_name: str
+    flag_volume_pct: float
+    policy_a_metrics: AggregatedPolicyMetrics
+    policy_b_metrics: AggregatedPolicyMetrics
+
+
+@dataclass(frozen=True, slots=True)
+class InventoryReallocationComparison:
+    """Comparison with/without inventory reallocation."""
+
+    with_reallocation: AggregatedPolicyMetrics
+    without_reallocation: AggregatedPolicyMetrics
 
 
 @dataclass(frozen=True, slots=True)
@@ -1046,6 +1077,299 @@ def evaluate_all_policies_on_batch(
 
 
 # =============================================================================
+# ACTION USAGE ANALYSIS
+# =============================================================================
+
+
+def compute_action_usage(
+    _batch_results: list[BatchResult],
+    all_decision_inputs: list[DecisionInput],
+    all_orders: list[OrderRecord],
+    config: EvalConfig,
+) -> dict[str, list[ActionUsageStats]]:
+    """Compute action usage statistics for full_system and oracle policies.
+
+    Returns:
+        Dict mapping policy name -> list of ActionUsageStats per action type.
+    """
+    # Re-run full_system and oracle on full data to capture selected options
+    # We need to collect all selected options across all batches
+
+    action_usage: dict[str, dict[str, dict]] = {
+        "full_system": {},
+        "oracle": {},
+    }
+
+    # Re-evaluate full_system on full dataset to get selected options
+    threshold = config.threshold
+    flagged_fs = [di for di in all_decision_inputs if di.late_probability >= threshold]
+    problems_fs = _build_optimization_problems(
+        flagged_fs,
+        config.penalty_rate,
+        config.effectiveness_multiplier,
+        config.fixed_fee_multiplier,
+        config.include_inventory_reallocation,
+    )
+    if problems_fs:
+        constraints = OptimizationConstraints(
+            max_budget_usd=config.weekly_budget,
+            supplier_capacities={},
+            min_delay_reduction_days=0.0,
+            require_action_per_order=False,
+            time_limit_seconds=30.0,
+        )
+        result_fs = solve_mitigation_plan(problems_fs, constraints)
+        for _order_id, opt in result_fs.selected_options.items():
+            action_type = opt.action_type.value
+            cost = opt.estimated_cost_usd
+            delay_red = opt.estimated_delay_reduction_days
+            if action_type not in action_usage["full_system"]:
+                action_usage["full_system"][action_type] = {"count": 0, "cost": 0.0, "delay_red": 0.0}
+            action_usage["full_system"][action_type]["count"] += 1
+            action_usage["full_system"][action_type]["cost"] += cost
+            action_usage["full_system"][action_type]["delay_red"] += delay_red
+
+    # Re-evaluate oracle on full dataset
+    actually_late_ids = {o.order_id for o in all_orders if o.actual_late == 1}
+    flagged_oracle = [di for di in all_decision_inputs if di.order_id in actually_late_ids]
+    problems_oracle = _build_optimization_problems(
+        flagged_oracle,
+        config.penalty_rate,
+        config.effectiveness_multiplier,
+        config.fixed_fee_multiplier,
+        config.include_inventory_reallocation,
+    )
+    if problems_oracle:
+        constraints = OptimizationConstraints(
+            max_budget_usd=config.weekly_budget,
+            supplier_capacities={},
+            min_delay_reduction_days=0.0,
+            require_action_per_order=False,
+            time_limit_seconds=30.0,
+        )
+        result_oracle = solve_mitigation_plan(problems_oracle, constraints)
+        for _order_id, opt in result_oracle.selected_options.items():
+            action_type = opt.action_type.value
+            cost = opt.estimated_cost_usd
+            delay_red = opt.estimated_delay_reduction_days
+            if action_type not in action_usage["oracle"]:
+                action_usage["oracle"][action_type] = {"count": 0, "cost": 0.0, "delay_red": 0.0}
+            action_usage["oracle"][action_type]["count"] += 1
+            action_usage["oracle"][action_type]["cost"] += cost
+            action_usage["oracle"][action_type]["delay_red"] += delay_red
+
+    # Convert to list of ActionUsageStats
+    result: dict[str, list[ActionUsageStats]] = {}
+    for policy in ["full_system", "oracle"]:
+        stats_list = []
+        for action_type, data in sorted(action_usage[policy].items()):
+            stats_list.append(
+                ActionUsageStats(
+                    action_type=action_type,
+                    count=data["count"],
+                    total_cost_usd=data["cost"],
+                    total_delay_reduction_days=data["delay_red"],
+                )
+            )
+        result[policy] = stats_list
+
+    return result
+
+
+def run_equal_flag_volume_comparison(
+    all_decision_inputs: list[DecisionInput],
+    all_orders: list[OrderRecord],
+    config: EvalConfig,
+    flag_volume_pct: float = 0.35,
+) -> EqualFlagVolumeResult:
+    """Compare model flagging at top X% vs lookup flagging at same volume.
+
+    Args:
+        all_decision_inputs: All decision inputs.
+        all_orders: All order records.
+        config: Evaluation config.
+        flag_volume_pct: Fraction of orders to flag (default 35%).
+    """
+    # Model flagging at top X% by probability
+    sorted_by_prob = sorted(all_decision_inputs, key=lambda x: x.late_probability, reverse=True)
+    n_flag = int(len(sorted_by_prob) * flag_volume_pct)
+    model_top_ids = {di.order_id for di in sorted_by_prob[:n_flag]}
+
+    # Lookup flagging - use the high_risk_modes which should give ~35% flag rate
+    flagged_lookup = _get_lookup_flagged_orders(all_decision_inputs, config.high_risk_modes)
+    lookup_ids = {o.order_id for o in flagged_lookup}
+
+    # Model top X% with fixed expedite
+    metrics_model = _evaluate_pre_flagged_fixed(
+        all_decision_inputs, all_orders, model_top_ids, config
+    )
+    metrics_lookup = _evaluate_pre_flagged_fixed(
+        all_decision_inputs, all_orders, lookup_ids, config
+    )
+
+    # Aggregate metrics to AggregatedPolicyMetrics format
+    def to_aggregated(policy_name: str, metrics: PolicyBatchMetrics) -> AggregatedPolicyMetrics:
+        return AggregatedPolicyMetrics(
+            policy=policy_name,
+            total_mitigation_cost_usd=metrics.mitigation_cost_usd,
+            total_realized_penalty_usd=metrics.realized_penalty_usd,
+            total_net_cost_usd=metrics.net_total_cost_usd,
+            total_orders_flagged=metrics.orders_flagged,
+            total_orders_mitigated=metrics.orders_mitigated,
+            total_true_positives=metrics.true_positives,
+            total_false_positives=metrics.false_positives,
+            total_true_negatives=metrics.true_negatives,
+            total_false_negatives=metrics.false_negatives,
+            weighted_recall=metrics.recall_on_truly_late,
+            weighted_false_alert_rate=metrics.false_alert_rate,
+            net_benefit_vs_no_action_mean=0.0,  # Not computed here
+            net_benefit_vs_no_action_ci_lower=0.0,
+            net_benefit_vs_no_action_ci_upper=0.0,
+        )
+
+    return EqualFlagVolumeResult(
+        policy_a_name=f"model_top_{int(flag_volume_pct*100)}pct",
+        policy_b_name="lookup_flagging",
+        flag_volume_pct=flag_volume_pct,
+        policy_a_metrics=to_aggregated(f"model_top_{int(flag_volume_pct*100)}pct", metrics_model),
+        policy_b_metrics=to_aggregated("lookup_flagging", metrics_lookup),
+    )
+
+
+def _evaluate_pre_flagged_fixed(
+    all_decision_inputs: list[DecisionInput],
+    all_orders: list[OrderRecord],
+    flagged_ids: set[str],
+    config: EvalConfig,
+) -> PolicyBatchMetrics:
+    """Evaluate fixed expedite on a pre-determined set of flagged order IDs."""
+    _verify_no_forbidden_columns(
+        "_evaluate_pre_flagged_fixed", all_decision_inputs[0] if all_decision_inputs else None
+    )
+
+    mitigation_cost = 0.0
+    realized_penalty = 0.0
+    orders_mitigated = 0
+    tp = fp = tn = fn = 0
+
+    for order in all_orders:
+        is_flagged = order.order_id in flagged_ids
+        is_late = order.actual_late == 1
+
+        if is_flagged and is_late:
+            tp += 1
+        elif is_flagged and not is_late:
+            fp += 1
+        elif not is_flagged and is_late:
+            fn += 1
+        else:
+            tn += 1
+
+        if is_flagged:
+            decision_input = next(o for o in all_decision_inputs if o.order_id == order.order_id)
+            cost, delay_reduction = _apply_mitigation_to_order(
+                decision_input,
+                MitigationActionType.EXPEDITE_SHIPPING,
+                config.effectiveness_multiplier,
+                config.fixed_fee_multiplier,
+            )
+            mitigation_cost += cost
+            orders_mitigated += 1
+
+            if is_late and order.actual_delay_days > 0:
+                remaining_delay = max(0.0, order.actual_delay_days - delay_reduction)
+                penalty = config.penalty_rate * remaining_delay * order.sales
+                realized_penalty += penalty
+        elif is_late and order.actual_delay_days > 0:
+            penalty = config.penalty_rate * order.actual_delay_days * order.sales
+            realized_penalty += penalty
+
+    net_cost = mitigation_cost + realized_penalty
+    recall = 0.0 if (tp + fn) == 0 else tp / (tp + fn)
+    far = 0.0 if (fp + tn) == 0 else fp / (fp + tn)
+
+    return PolicyBatchMetrics(
+        mitigation_cost_usd=mitigation_cost,
+        realized_penalty_usd=realized_penalty,
+        net_total_cost_usd=net_cost,
+        orders_flagged=len(flagged_ids),
+        orders_mitigated=orders_mitigated,
+        recall_on_truly_late=recall,
+        false_alert_rate=far,
+        true_positives=tp,
+        false_positives=fp,
+        true_negatives=tn,
+        false_negatives=fn,
+    )
+
+
+def run_inventory_reallocation_comparison(
+    all_decision_inputs: list[DecisionInput],
+    all_orders: list[OrderRecord],
+    config: EvalConfig,
+) -> dict[str, InventoryReallocationComparison]:
+    """Run full_system and oracle with and without inventory reallocation."""
+    results = {}
+
+    for policy_name in ["full_system", "oracle"]:
+        # With inventory reallocation
+        config_with = EvalConfig(
+            penalty_rate=config.penalty_rate,
+            effectiveness_multiplier=config.effectiveness_multiplier,
+            fixed_fee_multiplier=config.fixed_fee_multiplier,
+            weekly_budget=config.weekly_budget,
+            threshold=config.threshold,
+            high_risk_modes=config.high_risk_modes,
+            include_inventory_reallocation=True,
+        )
+
+        # Without inventory reallocation
+        config_without = EvalConfig(
+            penalty_rate=config.penalty_rate,
+            effectiveness_multiplier=config.effectiveness_multiplier,
+            fixed_fee_multiplier=config.fixed_fee_multiplier,
+            weekly_budget=config.weekly_budget,
+            threshold=config.threshold,
+            high_risk_modes=config.high_risk_modes,
+            include_inventory_reallocation=False,
+        )
+
+        # Evaluate on full dataset
+        if policy_name == "full_system":
+            with_metrics = evaluate_full_system(all_decision_inputs, all_orders, config_with)
+            without_metrics = evaluate_full_system(all_decision_inputs, all_orders, config_without)
+        else:  # oracle
+            with_metrics = evaluate_oracle(all_decision_inputs, all_orders, config_with)
+            without_metrics = evaluate_oracle(all_decision_inputs, all_orders, config_without)
+
+        def to_aggregated(policy: str, metrics: PolicyBatchMetrics) -> AggregatedPolicyMetrics:
+            return AggregatedPolicyMetrics(
+                policy=policy,
+                total_mitigation_cost_usd=metrics.mitigation_cost_usd,
+                total_realized_penalty_usd=metrics.realized_penalty_usd,
+                total_net_cost_usd=metrics.net_total_cost_usd,
+                total_orders_flagged=metrics.orders_flagged,
+                total_orders_mitigated=metrics.orders_mitigated,
+                total_true_positives=metrics.true_positives,
+                total_false_positives=metrics.false_positives,
+                total_true_negatives=metrics.true_negatives,
+                total_false_negatives=metrics.false_negatives,
+                weighted_recall=metrics.recall_on_truly_late,
+                weighted_false_alert_rate=metrics.false_alert_rate,
+                net_benefit_vs_no_action_mean=0.0,
+                net_benefit_vs_no_action_ci_lower=0.0,
+                net_benefit_vs_no_action_ci_upper=0.0,
+            )
+
+        results[policy_name] = InventoryReallocationComparison(
+            with_reallocation=to_aggregated(f"{policy_name}_with", with_metrics),
+            without_reallocation=to_aggregated(f"{policy_name}_without", without_metrics),
+        )
+
+    return results
+
+
+# =============================================================================
 # BOOTSTRAP CONFIDENCE INTERVALS
 # =============================================================================
 
@@ -1354,9 +1678,11 @@ def print_results_table(
         "Always Expedite",
         "Lookup Flag",
         "Model Flag + Fixed",
-        "Full System (MILP)",
+        "Full System (optimizer)",
         "Oracle (Upper Bound)",
     ]
+    no_action_net_cost = aggregated["no_action"].total_net_cost_usd
+
     rows = [
         [
             "Total Mitigation Cost (USD)",
@@ -1387,7 +1713,7 @@ def print_results_table(
             *[f"{aggregated[p].weighted_false_alert_rate:.3f}" for p in policies],
         ],
         [
-            "Net Benefit vs No Action (USD)",
+            "Mean weekly net benefit vs no action (USD)",
             *[
                 (
                     "—"
@@ -1419,6 +1745,28 @@ def print_results_table(
                 for p in policies
             ],
         ],
+        [
+            "Total net benefit over test period (USD)",
+            *[
+                (
+                    "—"
+                    if p == "no_action"
+                    else f"${no_action_net_cost - aggregated[p].total_net_cost_usd:,.2f}"
+                )
+                for p in policies
+            ],
+        ],
+        [
+            "Change vs no action (%)",
+            *[
+                (
+                    "—"
+                    if p == "no_action"
+                    else f"{(no_action_net_cost - aggregated[p].total_net_cost_usd) / no_action_net_cost * 100:,.2f}%"
+                )
+                for p in policies
+            ],
+        ],
     ]
 
     col_widths = [32, 19, 19, 19, 19, 19, 19]
@@ -1442,7 +1790,156 @@ def print_results_table(
     print("=" * 160)
 
 
-def generate_markdown_report(  # noqa: PLR0913, PLR0917
+def print_action_usage_table(action_usage: dict[str, list[ActionUsageStats]]) -> None:
+    """Print action usage table for full_system and oracle."""
+    print("\n" + "=" * 100)
+    print("ACTION USAGE: Full System (optimizer) vs Oracle")
+    print("=" * 100)
+
+    for policy_name in ["full_system", "oracle"]:
+        label = "Full System (optimizer)" if policy_name == "full_system" else "Oracle (Upper Bound)"
+        print(f"\n{label}:")
+        if not action_usage.get(policy_name):
+            print("  No actions selected")
+            continue
+
+        headers = ["Action Type", "Count", "Total Cost (USD)", "Total Delay Reduction (days)"]
+        col_widths = [25, 10, 20, 28]
+        header_line = " | ".join(h.ljust(w) for h, w in zip(headers, col_widths, strict=False))
+        separator = "-+-".join("-" * w for w in col_widths)
+        print(header_line)
+        print(separator)
+
+        for stat in action_usage[policy_name]:
+            row = [
+                stat.action_type.replace("_", " ").title(),
+                f"{stat.count:,}",
+                f"${stat.total_cost_usd:,.2f}",
+                f"{stat.total_delay_reduction_days:,.1f}",
+            ]
+            print(" | ".join(r.ljust(w) for r, w in zip(row, col_widths, strict=False)))
+
+        # Print totals
+        total_count = sum(s.count for s in action_usage[policy_name])
+        total_cost = sum(s.total_cost_usd for s in action_usage[policy_name])
+        total_delay = sum(s.total_delay_reduction_days for s in action_usage[policy_name])
+        row = ["TOTAL", f"{total_count:,}", f"${total_cost:,.2f}", f"{total_delay:,.1f}"]
+        print(" | ".join(r.ljust(w) for r, w in zip(row, col_widths, strict=False)))
+
+    print("=" * 100)
+
+
+def print_equal_flag_volume_table(result: EqualFlagVolumeResult) -> None:
+    """Print equal flag volume comparison table."""
+    print("\n" + "=" * 120)
+    print(f"EQUAL FLAG VOLUME COMPARISON (Top {result.flag_volume_pct:.0%} of orders)")
+    print("=" * 120)
+
+    headers = [
+        "Metric",
+        f"{result.policy_a_name} (Model Top {result.flag_volume_pct:.0%})",
+        f"{result.policy_b_name} (Lookup Flagging)",
+    ]
+    a = result.policy_a_metrics
+    b = result.policy_b_metrics
+
+    rows = [
+        ["Total Mitigation Cost (USD)", f"${a.total_mitigation_cost_usd:,.2f}", f"${b.total_mitigation_cost_usd:,.2f}"],
+        ["Total Realized Penalty (USD)", f"${a.total_realized_penalty_usd:,.2f}", f"${b.total_realized_penalty_usd:,.2f}"],
+        ["Total Net Cost (USD)", f"${a.total_net_cost_usd:,.2f}", f"${b.total_net_cost_usd:,.2f}"],
+        ["Orders Flagged", f"{a.total_orders_flagged:,}", f"{b.total_orders_flagged:,}"],
+        ["Orders Mitigated", f"{a.total_orders_mitigated:,}", f"{b.total_orders_mitigated:,}"],
+        ["Recall on Truly Late", f"{a.weighted_recall:.3f}", f"{b.weighted_recall:.3f}"],
+        ["False Alert Rate", f"{a.weighted_false_alert_rate:.3f}", f"{b.weighted_false_alert_rate:.3f}"],
+        ["True Positives", f"{a.total_true_positives:,}", f"{b.total_true_positives:,}"],
+        ["False Positives", f"{a.total_false_positives:,}", f"{b.total_false_positives:,}"],
+        ["True Negatives", f"{a.total_true_negatives:,}", f"{b.total_true_negatives:,}"],
+        ["False Negatives", f"{a.total_false_negatives:,}", f"{b.total_false_negatives:,}"],
+    ]
+
+    col_widths = [30, 40, 40]
+    header_line = " | ".join(h.ljust(w) for h, w in zip(headers, col_widths, strict=False))
+    separator = "-+-".join("-" * w for w in col_widths)
+    print(header_line)
+    print(separator)
+    for row in rows:
+        print(" | ".join(r.ljust(w) for r, w in zip(row, col_widths, strict=False)))
+
+    # Net benefit comparison
+    net_benefit_a = b.total_net_cost_usd - a.total_net_cost_usd  # positive = a better
+    net_benefit_b = a.total_net_cost_usd - b.total_net_cost_usd  # positive = b better
+    print(f"\nNet benefit of {result.policy_a_name} vs {result.policy_b_name}: ${net_benefit_a:,.2f}")
+    print(f"Net benefit of {result.policy_b_name} vs {result.policy_a_name}: ${net_benefit_b:,.2f}")
+
+    print("=" * 120)
+
+
+def print_inventory_reallocation_table(comparison: dict[str, InventoryReallocationComparison]) -> None:
+    """Print inventory reallocation comparison table."""
+    print("\n" + "=" * 140)
+    print("INVENTORY REALLOCATION COMPARISON (With vs Without)")
+    print("=" * 140)
+
+    for policy_name in ["full_system", "oracle"]:
+        label = "Full System (optimizer)" if policy_name == "full_system" else "Oracle (Upper Bound)"
+        print(f"\n{label}:")
+        comp = comparison[policy_name]
+        with_m = comp.with_reallocation
+        without_m = comp.without_reallocation
+
+        headers = ["Metric", "With Inventory Reallocation", "Without Inventory Reallocation", "Difference"]
+        col_widths = [30, 30, 30, 25]
+        header_line = " | ".join(h.ljust(w) for h, w in zip(headers, col_widths, strict=False))
+        separator = "-+-".join("-" * w for w in col_widths)
+        print(header_line)
+        print(separator)
+
+        rows = [
+            [
+                "Total Mitigation Cost (USD)",
+                f"${with_m.total_mitigation_cost_usd:,.2f}",
+                f"${without_m.total_mitigation_cost_usd:,.2f}",
+                f"${with_m.total_mitigation_cost_usd - without_m.total_mitigation_cost_usd:,.2f}",
+            ],
+            [
+                "Total Realized Penalty (USD)",
+                f"${with_m.total_realized_penalty_usd:,.2f}",
+                f"${without_m.total_realized_penalty_usd:,.2f}",
+                f"${with_m.total_realized_penalty_usd - without_m.total_realized_penalty_usd:,.2f}",
+            ],
+            [
+                "Total Net Cost (USD)",
+                f"${with_m.total_net_cost_usd:,.2f}",
+                f"${without_m.total_net_cost_usd:,.2f}",
+                f"${with_m.total_net_cost_usd - without_m.total_net_cost_usd:,.2f}",
+            ],
+            [
+                "Orders Mitigated",
+                f"{with_m.total_orders_mitigated:,}",
+                f"{without_m.total_orders_mitigated:,}",
+                f"{with_m.total_orders_mitigated - without_m.total_orders_mitigated:+,}",
+            ],
+            [
+                "Recall on Truly Late",
+                f"{with_m.weighted_recall:.3f}",
+                f"{without_m.weighted_recall:.3f}",
+                f"{with_m.weighted_recall - without_m.weighted_recall:+.3f}",
+            ],
+            [
+                "False Alert Rate",
+                f"{with_m.weighted_false_alert_rate:.3f}",
+                f"{without_m.weighted_false_alert_rate:.3f}",
+                f"{with_m.weighted_false_alert_rate - without_m.weighted_false_alert_rate:+.3f}",
+            ],
+        ]
+
+        for row in rows:
+            print(" | ".join(r.ljust(w) for r, w in zip(row, col_widths, strict=False)))
+
+    print("=" * 140)
+
+
+def generate_markdown_report(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917
     aggregated: dict[str, AggregatedPolicyMetrics],
     warnings_list: list[str],
     sensitivity_results: list[SensitivityResult],
@@ -1452,6 +1949,9 @@ def generate_markdown_report(  # noqa: PLR0913, PLR0917
     lookup_auc: float,
     avg_order_value: float,
     output_path: Path,
+    action_usage: dict[str, list[ActionUsageStats]] | None = None,
+    equal_flag_result: EqualFlagVolumeResult | None = None,
+    inventory_comparison: dict[str, InventoryReallocationComparison] | None = None,
 ) -> None:
     """Generate markdown table report."""
     policies = [
@@ -1477,11 +1977,13 @@ def generate_markdown_report(  # noqa: PLR0913, PLR0917
         f"\n- **Lookup Threshold**: {LOOKUP_LATE_RATE_THRESHOLD:.0%} (modes above: {', '.join(sorted([m for m, r in train_late_rates.items() if r > LOOKUP_LATE_RATE_THRESHOLD]))})"
     )
 
+    no_action_net_cost = aggregated["no_action"].total_net_cost_usd
+
     lines.extend(
         [
             "## Policy Comparison",
-            "| Metric | No Action | Always Expedite | Lookup Flag | Model Flag + Fixed | Full System (MILP) | Oracle (Upper Bound) |",
-            "|--------|-----------|-----------------|-------------|--------------------|--------------------|----------------------|",
+            "| Metric | No Action | Always Expedite | Lookup Flag | Model Flag + Fixed | Full System (optimizer) | Oracle (Upper Bound) |",
+            "|--------|-----------|-----------------|-------------|--------------------|-------------------------|----------------------|",
         ]
     )
 
@@ -1500,7 +2002,7 @@ def generate_markdown_report(  # noqa: PLR0913, PLR0917
         ("Recall on Truly Late", [f"{aggregated[p].weighted_recall:.3f}" for p in policies]),
         ("False Alert Rate", [f"{aggregated[p].weighted_false_alert_rate:.3f}" for p in policies]),
         (
-            "Net Benefit vs No Action (USD)",
+            "Mean weekly net benefit vs no action (USD)",
             [
                 (
                     "—"
@@ -1528,6 +2030,28 @@ def generate_markdown_report(  # noqa: PLR0913, PLR0917
                     "—"
                     if p == "no_action"
                     else f"${aggregated[p].net_benefit_vs_no_action_ci_upper:,.2f}"
+                )
+                for p in policies
+            ],
+        ),
+        (
+            "Total net benefit over test period (USD)",
+            [
+                (
+                    "—"
+                    if p == "no_action"
+                    else f"${no_action_net_cost - aggregated[p].total_net_cost_usd:,.2f}"
+                )
+                for p in policies
+            ],
+        ),
+        (
+            "Change vs no action (%)",
+            [
+                (
+                    "—"
+                    if p == "no_action"
+                    else f"{(no_action_net_cost - aggregated[p].total_net_cost_usd) / no_action_net_cost * 100:,.2f}%"
                 )
                 for p in policies
             ],
@@ -1568,6 +2092,133 @@ def generate_markdown_report(  # noqa: PLR0913, PLR0917
         lines.append(
             f"| {ber.effectiveness:.2f} | {ber.fixed_fee_multiplier:.2f} | {be_str} | {'Yes' if ber.full_system_beats_no_action else 'No'} |"
         )
+
+    # Action Usage Table
+    if action_usage:
+        lines.extend(
+            [
+                "",
+                "## Action Usage: Full System (optimizer) vs Oracle",
+            ]
+        )
+        for policy_name in ["full_system", "oracle"]:
+            label = "Full System (optimizer)" if policy_name == "full_system" else "Oracle (Upper Bound)"
+            lines.append(f"\n### {label}")
+            if not action_usage.get(policy_name):
+                lines.append("No actions selected")
+                continue
+
+            lines.append(
+                "| Action Type | Count | Total Cost (USD) | Total Delay Reduction (days) |"
+            )
+            lines.append("|-------------|-------|------------------|------------------------------|")
+
+            for stat in action_usage[policy_name]:
+                lines.append(
+                    f"| {stat.action_type.replace('_', ' ').title()} | {stat.count:,} | "
+                    f"${stat.total_cost_usd:,.2f} | {stat.total_delay_reduction_days:,.1f} |"
+                )
+
+            # Totals
+            total_count = sum(s.count for s in action_usage[policy_name])
+            total_cost = sum(s.total_cost_usd for s in action_usage[policy_name])
+            total_delay = sum(s.total_delay_reduction_days for s in action_usage[policy_name])
+            lines.append(
+                f"| **TOTAL** | **{total_count:,}** | **${total_cost:,.2f}** | **{total_delay:,.1f}** |"
+            )
+
+    # Equal Flag Volume Comparison
+    if equal_flag_result:
+        result = equal_flag_result
+        a = result.policy_a_metrics
+        b = result.policy_b_metrics
+        net_benefit_a = b.total_net_cost_usd - a.total_net_cost_usd
+
+        lines.extend(
+            [
+                "",
+                f"## Equal Flag Volume Comparison (Top {result.flag_volume_pct:.0%} of Orders)",
+                f"**{result.policy_a_name} (Model Top {result.flag_volume_pct:.0%}) vs {result.policy_b_name} (Lookup Flagging)**",
+                "",
+                "| Metric | Model Top 35% | Lookup Flagging |",
+                "|--------|---------------|-----------------|",
+                f"| Total Mitigation Cost (USD) | ${a.total_mitigation_cost_usd:,.2f} | ${b.total_mitigation_cost_usd:,.2f} |",
+                f"| Total Realized Penalty (USD) | ${a.total_realized_penalty_usd:,.2f} | ${b.total_realized_penalty_usd:,.2f} |",
+                f"| Total Net Cost (USD) | ${a.total_net_cost_usd:,.2f} | ${b.total_net_cost_usd:,.2f} |",
+                f"| Orders Flagged | {a.total_orders_flagged:,} | {b.total_orders_flagged:,} |",
+                f"| Orders Mitigated | {a.total_orders_mitigated:,} | {b.total_orders_mitigated:,} |",
+                f"| Recall on Truly Late | {a.weighted_recall:.3f} | {b.weighted_recall:.3f} |",
+                f"| False Alert Rate | {a.weighted_false_alert_rate:.3f} | {b.weighted_false_alert_rate:.3f} |",
+                f"| True Positives | {a.total_true_positives:,} | {b.total_true_positives:,} |",
+                f"| False Positives | {a.total_false_positives:,} | {b.total_false_positives:,} |",
+                f"| True Negatives | {a.total_true_negatives:,} | {b.total_true_negatives:,} |",
+                f"| False Negatives | {a.total_false_negatives:,} | {b.total_false_negatives:,} |",
+                "",
+                f"**Net benefit of Model Top 35% vs Lookup Flagging: ${net_benefit_a:,.2f}**",
+            ]
+        )
+
+    # Inventory Reallocation Comparison
+    if inventory_comparison:
+        lines.extend(
+            [
+                "",
+                "## Inventory Reallocation Comparison (With vs Without)",
+            ]
+        )
+        for policy_name in ["full_system", "oracle"]:
+            label = "Full System (optimizer)" if policy_name == "full_system" else "Oracle (Upper Bound)"
+            lines.append(f"\n### {label}")
+            comp = inventory_comparison[policy_name]
+            with_m = comp.with_reallocation
+            without_m = comp.without_reallocation
+
+            lines.append(
+                "| Metric | With Inventory Reallocation | Without Inventory Reallocation | Difference |"
+            )
+            lines.append("|--------|-----------------------------|--------------------------------|------------|")
+
+            rows = [
+                (
+                    "Total Mitigation Cost (USD)",
+                    f"${with_m.total_mitigation_cost_usd:,.2f}",
+                    f"${without_m.total_mitigation_cost_usd:,.2f}",
+                    f"${with_m.total_mitigation_cost_usd - without_m.total_mitigation_cost_usd:,.2f}",
+                ),
+                (
+                    "Total Realized Penalty (USD)",
+                    f"${with_m.total_realized_penalty_usd:,.2f}",
+                    f"${without_m.total_realized_penalty_usd:,.2f}",
+                    f"${with_m.total_realized_penalty_usd - without_m.total_realized_penalty_usd:,.2f}",
+                ),
+                (
+                    "Total Net Cost (USD)",
+                    f"${with_m.total_net_cost_usd:,.2f}",
+                    f"${without_m.total_net_cost_usd:,.2f}",
+                    f"${with_m.total_net_cost_usd - without_m.total_net_cost_usd:,.2f}",
+                ),
+                (
+                    "Orders Mitigated",
+                    f"{with_m.total_orders_mitigated:,}",
+                    f"{without_m.total_orders_mitigated:,}",
+                    f"{with_m.total_orders_mitigated - without_m.total_orders_mitigated:+,}",
+                ),
+                (
+                    "Recall on Truly Late",
+                    f"{with_m.weighted_recall:.3f}",
+                    f"{without_m.weighted_recall:.3f}",
+                    f"{with_m.weighted_recall - without_m.weighted_recall:+.3f}",
+                ),
+                (
+                    "False Alert Rate",
+                    f"{with_m.weighted_false_alert_rate:.3f}",
+                    f"{without_m.weighted_false_alert_rate:.3f}",
+                    f"{with_m.weighted_false_alert_rate - without_m.weighted_false_alert_rate:+.3f}",
+                ),
+            ]
+
+            for metric, with_val, without_val, diff in rows:
+                lines.append(f"| {metric} | {with_val} | {without_val} | {diff} |")
 
     lines.extend(
         [
@@ -1674,7 +2325,7 @@ def _plot_cost_breakdown(aggregated: dict[str, AggregatedPolicyMetrics], output_
         "always_expedite_flagged": "Always Expedite",
         "lookup_flagging": "Lookup Flag",
         "model_flagging_fixed": "Model Flag + Fixed",
-        "full_system": "Full System (MILP)",
+        "full_system": "Full System (optimizer)",
         "oracle": "Oracle (Upper Bound)",
     }
     colors = ["#999999", "#e74c3c", "#f39c12", "#3498db", "#2ecc71", "#9b59b6"]
@@ -1718,7 +2369,7 @@ def _plot_net_cost_comparison(
         "always_expedite_flagged": "Always Expedite",
         "lookup_flagging": "Lookup Flag",
         "model_flagging_fixed": "Model Flag + Fixed",
-        "full_system": "Full System (MILP)",
+        "full_system": "Full System (optimizer)",
         "oracle": "Oracle (Upper Bound)",
     }
     colors = ["#999999", "#e74c3c", "#f39c12", "#3498db", "#2ecc71", "#9b59b6"]
@@ -1775,7 +2426,7 @@ def _plot_recall_vs_far(aggregated: dict[str, AggregatedPolicyMetrics], output_d
         "always_expedite_flagged": "Always Expedite",
         "lookup_flagging": "Lookup Flag",
         "model_flagging_fixed": "Model Flag + Fixed",
-        "full_system": "Full System (MILP)",
+        "full_system": "Full System (optimizer)",
         "oracle": "Oracle (Upper Bound)",
     }
     colors = ["#999999", "#e74c3c", "#f39c12", "#3498db", "#2ecc71", "#9b59b6"]
@@ -1816,7 +2467,7 @@ def _plot_weekly_trend(batch_results: list[BatchResult], output_dir: Path) -> No
     oracle_weekly = [b.policy_results["oracle"].net_total_cost_usd for b in batch_results]
 
     ax.plot(weeks, no_action_weekly, "o-", label="No Action", color="#999999", alpha=0.7)
-    ax.plot(weeks, full_sys_weekly, "s-", label="Full System (MILP)", color="#2ecc71", alpha=0.8)
+    ax.plot(weeks, full_sys_weekly, "s-", label="Full System (optimizer)", color="#2ecc71", alpha=0.8)
     ax.plot(
         weeks,
         oracle_weekly,
@@ -1984,6 +2635,9 @@ def save_json_summary(  # noqa: PLR0913, PLR0917
     model_auc: float,
     lookup_auc: float,
     output_path: Path,
+    action_usage: dict[str, list[ActionUsageStats]] | None = None,
+    equal_flag_result: EqualFlagVolumeResult | None = None,
+    inventory_comparison: dict[str, InventoryReallocationComparison] | None = None,
 ) -> None:
     """Save complete results as JSON."""
     policies = [
@@ -2073,6 +2727,93 @@ def save_json_summary(  # noqa: PLR0913, PLR0917
         ],
     }
 
+    # Add action usage
+    if action_usage:
+        data["action_usage"] = {
+            policy: [
+                {
+                    "action_type": stat.action_type,
+                    "count": stat.count,
+                    "total_cost_usd": stat.total_cost_usd,
+                    "total_delay_reduction_days": stat.total_delay_reduction_days,
+                }
+                for stat in stats
+            ]
+            for policy, stats in action_usage.items()
+        }
+
+    # Add equal flag volume comparison
+    if equal_flag_result:
+        result = equal_flag_result
+        a = result.policy_a_metrics
+        b = result.policy_b_metrics
+        data["equal_flag_volume_comparison"] = {
+            "flag_volume_pct": result.flag_volume_pct,
+            "policy_a_name": result.policy_a_name,
+            "policy_b_name": result.policy_b_name,
+            "policy_a": {
+                "total_mitigation_cost_usd": a.total_mitigation_cost_usd,
+                "total_realized_penalty_usd": a.total_realized_penalty_usd,
+                "total_net_cost_usd": a.total_net_cost_usd,
+                "total_orders_flagged": a.total_orders_flagged,
+                "total_orders_mitigated": a.total_orders_mitigated,
+                "weighted_recall": a.weighted_recall,
+                "weighted_false_alert_rate": a.weighted_false_alert_rate,
+                "total_true_positives": a.total_true_positives,
+                "total_false_positives": a.total_false_positives,
+                "total_true_negatives": a.total_true_negatives,
+                "total_false_negatives": a.total_false_negatives,
+            },
+            "policy_b": {
+                "total_mitigation_cost_usd": b.total_mitigation_cost_usd,
+                "total_realized_penalty_usd": b.total_realized_penalty_usd,
+                "total_net_cost_usd": b.total_net_cost_usd,
+                "total_orders_flagged": b.total_orders_flagged,
+                "total_orders_mitigated": b.total_orders_mitigated,
+                "weighted_recall": b.weighted_recall,
+                "weighted_false_alert_rate": b.weighted_false_alert_rate,
+                "total_true_positives": b.total_true_positives,
+                "total_false_positives": b.total_false_positives,
+                "total_true_negatives": b.total_true_negatives,
+                "total_false_negatives": b.total_false_negatives,
+            },
+            "net_benefit_a_vs_b_usd": b.total_net_cost_usd - a.total_net_cost_usd,
+        }
+
+    # Add inventory reallocation comparison
+    if inventory_comparison:
+        data["inventory_reallocation_comparison"] = {}
+        for policy_name in ["full_system", "oracle"]:
+            comp = inventory_comparison[policy_name]
+            with_m = comp.with_reallocation
+            without_m = comp.without_reallocation
+            data["inventory_reallocation_comparison"][policy_name] = {
+                "with_reallocation": {
+                    "total_mitigation_cost_usd": with_m.total_mitigation_cost_usd,
+                    "total_realized_penalty_usd": with_m.total_realized_penalty_usd,
+                    "total_net_cost_usd": with_m.total_net_cost_usd,
+                    "total_orders_mitigated": with_m.total_orders_mitigated,
+                    "weighted_recall": with_m.weighted_recall,
+                    "weighted_false_alert_rate": with_m.weighted_false_alert_rate,
+                },
+                "without_reallocation": {
+                    "total_mitigation_cost_usd": without_m.total_mitigation_cost_usd,
+                    "total_realized_penalty_usd": without_m.total_realized_penalty_usd,
+                    "total_net_cost_usd": without_m.total_net_cost_usd,
+                    "total_orders_mitigated": without_m.total_orders_mitigated,
+                    "weighted_recall": without_m.weighted_recall,
+                    "weighted_false_alert_rate": without_m.weighted_false_alert_rate,
+                },
+                "difference": {
+                    "total_mitigation_cost_usd": with_m.total_mitigation_cost_usd - without_m.total_mitigation_cost_usd,
+                    "total_realized_penalty_usd": with_m.total_realized_penalty_usd - without_m.total_realized_penalty_usd,
+                    "total_net_cost_usd": with_m.total_net_cost_usd - without_m.total_net_cost_usd,
+                    "total_orders_mitigated": with_m.total_orders_mitigated - without_m.total_orders_mitigated,
+                    "weighted_recall": with_m.weighted_recall - without_m.weighted_recall,
+                    "weighted_false_alert_rate": with_m.weighted_false_alert_rate - without_m.weighted_false_alert_rate,
+                },
+            }
+
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w") as f:
         json.dump(data, f, indent=2, default=str)
@@ -2086,6 +2827,9 @@ def write_backtest_docs(  # noqa: PLR0913, PLR0917
     lookup_auc: float,
     avg_order_value: float,
     output_path: Path,
+    action_usage: dict[str, list[ActionUsageStats]] | None = None,
+    equal_flag_result: EqualFlagVolumeResult | None = None,
+    inventory_comparison: dict[str, InventoryReallocationComparison] | None = None,
 ) -> None:
     """Write assumptions and caveats to docs/backtest.md."""
     lines = [
@@ -2157,6 +2901,138 @@ def write_backtest_docs(  # noqa: PLR0913, PLR0917
     lines.extend(
         [
             "\n> **Note**: `oracle` is an **UPPER BOUND** (knows true labels) - **NOT DEPLOYABLE**\n",
+        ]
+    )
+
+    # Action Usage Table
+    if action_usage:
+        lines.extend(
+            [
+                "## Action Usage: Full System (optimizer) vs Oracle",
+            ]
+        )
+        for policy_name in ["full_system", "oracle"]:
+            label = "Full System (optimizer)" if policy_name == "full_system" else "Oracle (Upper Bound)"
+            lines.append(f"\n### {label}")
+            if not action_usage.get(policy_name):
+                lines.append("No actions selected\n")
+                continue
+
+            lines.append(
+                "| Action Type | Count | Total Cost (USD) | Total Delay Reduction (days) |"
+            )
+            lines.append("|-------------|-------|------------------|------------------------------|")
+
+            for stat in action_usage[policy_name]:
+                lines.append(
+                    f"| {stat.action_type.replace('_', ' ').title()} | {stat.count:,} | "
+                    f"${stat.total_cost_usd:,.2f} | {stat.total_delay_reduction_days:,.1f} |"
+                )
+
+            # Totals
+            total_count = sum(s.count for s in action_usage[policy_name])
+            total_cost = sum(s.total_cost_usd for s in action_usage[policy_name])
+            total_delay = sum(s.total_delay_reduction_days for s in action_usage[policy_name])
+            lines.append(
+                f"| **TOTAL** | **{total_count:,}** | **${total_cost:,.2f}** | **{total_delay:,.1f}** |"
+            )
+        lines.append("")
+
+    # Equal Flag Volume Comparison
+    if equal_flag_result:
+        result = equal_flag_result
+        a = result.policy_a_metrics
+        b = result.policy_b_metrics
+        net_benefit_a = b.total_net_cost_usd - a.total_net_cost_usd
+
+        lines.extend(
+            [
+                f"## Equal Flag Volume Comparison (Top {result.flag_volume_pct:.0%} of Orders)",
+                f"**{result.policy_a_name} (Model Top {result.flag_volume_pct:.0%}) vs {result.policy_b_name} (Lookup Flagging)**",
+                "",
+                "| Metric | Model Top 35% | Lookup Flagging |",
+                "|--------|---------------|-----------------|",
+                f"| Total Mitigation Cost (USD) | ${a.total_mitigation_cost_usd:,.2f} | ${b.total_mitigation_cost_usd:,.2f} |",
+                f"| Total Realized Penalty (USD) | ${a.total_realized_penalty_usd:,.2f} | ${b.total_realized_penalty_usd:,.2f} |",
+                f"| Total Net Cost (USD) | ${a.total_net_cost_usd:,.2f} | ${b.total_net_cost_usd:,.2f} |",
+                f"| Orders Flagged | {a.total_orders_flagged:,} | {b.total_orders_flagged:,} |",
+                f"| Orders Mitigated | {a.total_orders_mitigated:,} | {b.total_orders_mitigated:,} |",
+                f"| Recall on Truly Late | {a.weighted_recall:.3f} | {b.weighted_recall:.3f} |",
+                f"| False Alert Rate | {a.weighted_false_alert_rate:.3f} | {b.weighted_false_alert_rate:.3f} |",
+                f"| True Positives | {a.total_true_positives:,} | {b.total_true_positives:,} |",
+                f"| False Positives | {a.total_false_positives:,} | {b.total_false_positives:,} |",
+                f"| True Negatives | {a.total_true_negatives:,} | {b.total_true_negatives:,} |",
+                f"| False Negatives | {a.total_false_negatives:,} | {b.total_false_negatives:,} |",
+                "",
+                f"**Net benefit of Model Top 35% vs Lookup Flagging: ${net_benefit_a:,.2f}**",
+                "",
+            ]
+        )
+
+    # Inventory Reallocation Comparison
+    if inventory_comparison:
+        lines.extend(
+            [
+                "## Inventory Reallocation Comparison (With vs Without)",
+            ]
+        )
+        for policy_name in ["full_system", "oracle"]:
+            label = "Full System (optimizer)" if policy_name == "full_system" else "Oracle (Upper Bound)"
+            lines.append(f"\n### {label}")
+            comp = inventory_comparison[policy_name]
+            with_m = comp.with_reallocation
+            without_m = comp.without_reallocation
+
+            lines.append(
+                "| Metric | With Inventory Reallocation | Without Inventory Reallocation | Difference |"
+            )
+            lines.append("|--------|-----------------------------|--------------------------------|------------|")
+
+            rows = [
+                (
+                    "Total Mitigation Cost (USD)",
+                    f"${with_m.total_mitigation_cost_usd:,.2f}",
+                    f"${without_m.total_mitigation_cost_usd:,.2f}",
+                    f"${with_m.total_mitigation_cost_usd - without_m.total_mitigation_cost_usd:,.2f}",
+                ),
+                (
+                    "Total Realized Penalty (USD)",
+                    f"${with_m.total_realized_penalty_usd:,.2f}",
+                    f"${without_m.total_realized_penalty_usd:,.2f}",
+                    f"${with_m.total_realized_penalty_usd - without_m.total_realized_penalty_usd:,.2f}",
+                ),
+                (
+                    "Total Net Cost (USD)",
+                    f"${with_m.total_net_cost_usd:,.2f}",
+                    f"${without_m.total_net_cost_usd:,.2f}",
+                    f"${with_m.total_net_cost_usd - without_m.total_net_cost_usd:,.2f}",
+                ),
+                (
+                    "Orders Mitigated",
+                    f"{with_m.total_orders_mitigated:,}",
+                    f"{without_m.total_orders_mitigated:,}",
+                    f"{with_m.total_orders_mitigated - without_m.total_orders_mitigated:+,}",
+                ),
+                (
+                    "Recall on Truly Late",
+                    f"{with_m.weighted_recall:.3f}",
+                    f"{without_m.weighted_recall:.3f}",
+                    f"{with_m.weighted_recall - without_m.weighted_recall:+.3f}",
+                ),
+                (
+                    "False Alert Rate",
+                    f"{with_m.weighted_false_alert_rate:.3f}",
+                    f"{without_m.weighted_false_alert_rate:.3f}",
+                    f"{with_m.weighted_false_alert_rate - without_m.weighted_false_alert_rate:+.3f}",
+                ),
+            ]
+
+            for metric, with_val, without_val, diff in rows:
+                lines.append(f"| {metric} | {with_val} | {without_val} | {diff} |")
+        lines.append("")
+
+    lines.extend(
+        [
             "## Key Caveats\n",
             "1. **Assumptions are not validated**: Delay reductions, costs, and confidences are literature-based estimates.\n",
             "2. **Single action per order**: Full system optimizer selects at most one action per order (or none).\n",
@@ -2186,7 +3062,7 @@ def write_backtest_docs(  # noqa: PLR0913, PLR0917
 # =============================================================================
 
 
-def run_backtest(  # noqa: PLR0913, PLR0917
+def run_backtest(  # noqa: PLR0913, PLR0915, PLR0917
     penalty_rate: float = SLA_PENALTY_RATE_PER_DAY,
     effectiveness_multiplier: float = DEFAULT_ACTION_EFFECTIVENESS,
     fixed_fee_multiplier: float = DEFAULT_FIXED_FEE_MULTIPLIER,
@@ -2329,8 +3205,38 @@ def run_backtest(  # noqa: PLR0913, PLR0917
     # Break-even analysis
     break_even_results = run_break_even_analysis(sensitivity_results)
 
+    # Action usage analysis
+    log.info("Computing action usage statistics...")
+    config = EvalConfig(
+        penalty_rate=penalty_rate,
+        effectiveness_multiplier=effectiveness_multiplier,
+        fixed_fee_multiplier=fixed_fee_multiplier,
+        weekly_budget=weekly_budget,
+        threshold=threshold,
+        high_risk_modes=high_risk_modes,
+        include_inventory_reallocation=include_inventory_reallocation,
+    )
+    action_usage = compute_action_usage(batch_results, all_decision_inputs, all_order_records, config)
+
+    # Equal flag volume comparison
+    log.info("Running equal flag volume comparison...")
+    equal_flag_result = run_equal_flag_volume_comparison(
+        all_decision_inputs, all_order_records, config, flag_volume_pct=0.35
+    )
+
+    # Inventory reallocation comparison
+    log.info("Running inventory reallocation comparison...")
+    inventory_comparison = run_inventory_reallocation_comparison(
+        all_decision_inputs, all_order_records, config
+    )
+
     # Print results
     print_results_table(aggregated, warnings_list)
+
+    # Print additional tables
+    print_action_usage_table(action_usage)
+    print_equal_flag_volume_table(equal_flag_result)
+    print_inventory_reallocation_table(inventory_comparison)
 
     # Save outputs
     if output_json:
@@ -2344,6 +3250,9 @@ def run_backtest(  # noqa: PLR0913, PLR0917
             model_auc,
             lookup_auc,
             output_json,
+            action_usage=action_usage,
+            equal_flag_result=equal_flag_result,
+            inventory_comparison=inventory_comparison,
         )
     if output_md:
         generate_markdown_report(
@@ -2356,6 +3265,9 @@ def run_backtest(  # noqa: PLR0913, PLR0917
             lookup_auc,
             avg_order_value,
             output_md,
+            action_usage=action_usage,
+            equal_flag_result=equal_flag_result,
+            inventory_comparison=inventory_comparison,
         )
     if output_charts_dir:
         generate_charts(
@@ -2363,7 +3275,15 @@ def run_backtest(  # noqa: PLR0913, PLR0917
         )
     if output_docs:
         write_backtest_docs(
-            warnings_list, train_late_rates, model_auc, lookup_auc, avg_order_value, output_docs
+            warnings_list,
+            train_late_rates,
+            model_auc,
+            lookup_auc,
+            avg_order_value,
+            output_docs,
+            action_usage=action_usage,
+            equal_flag_result=equal_flag_result,
+            inventory_comparison=inventory_comparison,
         )
 
     return {
@@ -2376,6 +3296,9 @@ def run_backtest(  # noqa: PLR0913, PLR0917
         "model_auc": model_auc,
         "lookup_auc": lookup_auc,
         "avg_order_value": avg_order_value,
+        "action_usage": action_usage,
+        "equal_flag_result": equal_flag_result,
+        "inventory_comparison": inventory_comparison,
     }
 
 
