@@ -53,6 +53,7 @@ dependencies = [
     "email-validator>=2.1.0",
     "pyyaml>=6.0.0",
     "tenacity>=8.2.0",
+    "plotly>=7.2.0",
 ]
 
 [project.optional-dependencies]

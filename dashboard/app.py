@@ -140,35 +140,35 @@ def read_backtest_net_cost_avoided() -> dict[str, Any]:
         return {"value": None, "note": f"Failed to read backtest summary: {e}"}
 
 
-async def api_get(client: httpx.AsyncClient, endpoint: str) -> Any:
+async def api_get(endpoint: str) -> Any:
     """Make GET request to API."""
-    try:
-        response = await client.get(f"{API_URL}{endpoint}", timeout=30.0)
-    except Exception:
-        return None
-    else:
-        if response.status_code == HTTP_OK:
-            return response.json()
+    async with httpx.AsyncClient(timeout=30.0) as req_client:
+        try:
+            response = await req_client.get(f"{API_URL}{endpoint}", timeout=30.0)
+        except Exception as e:
+            return {"error": str(e), "status_code": None}
         else:
-            return None
+            if response.status_code == HTTP_OK:
+                return response.json()
+            else:
+                return {"error": f"HTTP {response.status_code}: {response.text}", "status_code": response.status_code}
 
 
-async def api_post(
-    client: httpx.AsyncClient, endpoint: str, json_data: dict[str, Any]
-) -> dict[str, Any] | None:
+async def api_post(endpoint: str, json_data: dict[str, Any]) -> dict[str, Any] | None:
     """Make POST request to API."""
-    try:
-        response = await client.post(f"{API_URL}{endpoint}", json=json_data, timeout=60.0)
-    except Exception:
-        return None
-    else:
-        if response.status_code == HTTP_OK:
-            result = response.json()
-            if isinstance(result, dict):
-                return result
-            return None
+    async with httpx.AsyncClient(timeout=120.0) as req_client:
+        try:
+            response = await req_client.post(f"{API_URL}{endpoint}", json=json_data, timeout=120.0)
+        except Exception as e:
+            return {"error": str(e), "status_code": None}
         else:
-            return None
+            if response.status_code == HTTP_OK:
+                result = response.json()
+                if isinstance(result, dict):
+                    return result
+                return {"error": "Invalid response format", "status_code": response.status_code}
+            else:
+                return {"error": f"HTTP {response.status_code}: {response.text}", "status_code": response.status_code}
 
 
 # ============================================================================
@@ -176,13 +176,15 @@ async def api_post(
 # ============================================================================
 
 
-async def api_get_scenarios(client: httpx.AsyncClient) -> list[dict[str, Any]]:
+async def api_get_scenarios() -> list[dict[str, Any]]:
     """Fetch available scenarios from API."""
-    return await api_get(client, "/scenarios") or []
+    result = await api_get("/scenarios")
+    if isinstance(result, list):
+        return result
+    return []
 
 
 async def api_run_scenario(
-    client: httpx.AsyncClient,
     scenario_name: str,
     weekly_budget_usd: float,
     risk_threshold: float | None,
@@ -190,7 +192,6 @@ async def api_run_scenario(
 ) -> dict[str, Any] | None:
     """Run a scenario via API."""
     return await api_post(
-        client,
         "/scenarios/run",
         {
             "scenario_name": scenario_name,
@@ -201,7 +202,7 @@ async def api_run_scenario(
     )
 
 
-def render_scenario_tab(client: httpx.AsyncClient) -> None:
+def render_scenario_tab() -> None:
     """Render the Scenario What-If Analysis tab."""
     st.subheader("📊 Scenario What-If Analysis")
     st.caption("Simulate disruption scenarios and analyze impact on order risk and mitigation plans")
@@ -210,7 +211,7 @@ def render_scenario_tab(client: httpx.AsyncClient) -> None:
     scenarios = st.session_state.get("scenarios_cache")
     if not scenarios:
         with st.spinner("Loading scenarios..."):
-            scenarios = asyncio.run(api_get_scenarios(client))
+            scenarios = asyncio.run(api_get_scenarios())
         if scenarios:
             st.session_state["scenarios_cache"] = scenarios
 
@@ -272,7 +273,6 @@ def render_scenario_tab(client: httpx.AsyncClient) -> None:
         with st.spinner(f"Running scenario '{selected_display}'... This may take a minute."):
             result = asyncio.run(
                 api_run_scenario(
-                    client,
                     selected_name,
                     weekly_budget,
                     risk_threshold,
@@ -280,12 +280,13 @@ def render_scenario_tab(client: httpx.AsyncClient) -> None:
                 )
             )
 
-        if result:
+        if result and "error" not in result:
             st.session_state["last_scenario_result"] = result
             st.success("Scenario simulation completed!")
             st.rerun()
         else:
-            st.error("Failed to run scenario. Check API logs.")
+            error_msg = result.get("error", "Unknown error") if result else "Unknown error"
+            st.error(f"Failed to run scenario: {error_msg}")
 
     # Display results
     result = st.session_state.get("last_scenario_result")
@@ -583,7 +584,7 @@ def _render_plan_details(plan: dict[str, Any]) -> None:
         st.dataframe(options_df, use_container_width=True, hide_index=True)
 
 
-def _render_approval_buttons(wf: dict[str, Any], client: httpx.AsyncClient) -> None:
+def _render_approval_buttons(wf: dict[str, Any]) -> None:
     """Render approval action buttons."""
     st.write("**Operator Comments**")
     comments = st.text_area(
@@ -599,56 +600,55 @@ def _render_approval_buttons(wf: dict[str, Any], client: httpx.AsyncClient) -> N
         if st.button(
             "Approve", key=f"approve_{wf['thread_id']}", type="primary", use_container_width=True
         ):
-            asyncio.run(_handle_approval(client, wf["thread_id"], "approve", comments))
+            asyncio.run(_handle_approval(wf["thread_id"], "approve", comments))
 
     with btn_col2:
         if st.button("Reject", key=f"reject_{wf['thread_id']}", use_container_width=True):
-            asyncio.run(_handle_approval(client, wf["thread_id"], "reject", comments))
+            asyncio.run(_handle_approval(wf["thread_id"], "reject", comments))
 
     with btn_col3:
         if st.button("Request Changes", key=f"changes_{wf['thread_id']}", use_container_width=True):
-            asyncio.run(_handle_approval(client, wf["thread_id"], "request_changes", comments))
+            asyncio.run(_handle_approval(wf["thread_id"], "request_changes", comments))
 
 
-async def _handle_approval(
-    client: httpx.AsyncClient, thread_id: str, decision: str, comments: str
-) -> None:
+async def _handle_approval(thread_id: str, decision: str, comments: str) -> None:
     """Handle approval button click."""
-    try:
-        result = await client.post(
-            f"{API_URL}/workflows/{thread_id}/approve",
-            json={
-                "decision": decision,
-                "decided_by": "Control Tower Operator",
-                "comments": comments,
-            },
-            timeout=60.0,
-        )
-        if result.status_code == HTTP_OK:
-            st.success(f"Workflow {decision}d successfully!")
-            st.rerun()
-        else:
-            st.error(f"Failed: {result.text}")
-    except Exception as e:
-        st.error(f"Error: {e}")
+    async with httpx.AsyncClient(timeout=60.0) as req_client:
+        try:
+            result = await req_client.post(
+                f"{API_URL}/workflows/{thread_id}/approve",
+                json={
+                    "decision": decision,
+                    "decided_by": "Control Tower Operator",
+                    "comments": comments,
+                },
+                timeout=60.0,
+            )
+            if result.status_code == HTTP_OK:
+                st.success(f"Workflow {decision}d successfully!")
+                st.rerun()
+            else:
+                st.error(f"Failed: {result.text}")
+        except Exception as e:
+            st.error(f"Error: {e}")
 
 
-def _fetch_workflow_detail(client: httpx.AsyncClient, thread_id: str) -> Any:
+def _fetch_workflow_detail(thread_id: str) -> Any:
     """Fetch workflow details (sync wrapper for async function)."""
-    return asyncio.run(api_get(client, f"/workflows/{thread_id}"))
+    return asyncio.run(api_get(f"/workflows/{thread_id}"))
 
 
-def _fetch_events(client: httpx.AsyncClient) -> Any:
+def _fetch_events() -> Any:
     """Fetch events (sync wrapper for async function)."""
-    return asyncio.run(api_get(client, "/events?limit=50"))
+    return asyncio.run(api_get("/events?limit=50"))
 
 
-def _fetch_workflow_detail_async(client: httpx.AsyncClient, thread_id: str) -> Any:
+def _fetch_workflow_detail_async(thread_id: str) -> Any:
     """Fetch workflow details async."""
-    return asyncio.run(api_get(client, f"/workflows/{thread_id}"))
+    return asyncio.run(api_get(f"/workflows/{thread_id}"))
 
 
-def render_approval_queue(workflows: list[dict[str, Any]], client: httpx.AsyncClient) -> None:
+def render_approval_queue(workflows: list[dict[str, Any]]) -> None:
     """Render HITL approval queue tab."""
     st.subheader("HITL Approval Queue")
 
@@ -674,7 +674,7 @@ def render_approval_queue(workflows: list[dict[str, Any]], client: httpx.AsyncCl
                 # Fetch full workflow details
                 detail = st.session_state.get(f"wf_detail_{wf['thread_id']}")
                 if not detail:
-                    detail = _fetch_workflow_detail_async(client, wf["thread_id"])
+                    detail = _fetch_workflow_detail_async(wf["thread_id"])
                     if detail:
                         st.session_state[f"wf_detail_{wf['thread_id']}"] = detail
                     else:
@@ -693,7 +693,7 @@ def render_approval_queue(workflows: list[dict[str, Any]], client: httpx.AsyncCl
                     _render_plan_details(detail["plan"])
 
             with col2:
-                _render_approval_buttons(wf, client)
+                _render_approval_buttons(wf)
 
 
 def _render_workflow_basic_info(detail: dict[str, Any]) -> None:
@@ -766,7 +766,7 @@ def _render_agent_traces(traces: list[dict[str, Any]]) -> None:
         st.info("No traces available")
 
 
-def render_workflow_inspector(workflows: list[dict[str, Any]], client: httpx.AsyncClient) -> None:
+def render_workflow_inspector(workflows: list[dict[str, Any]]) -> None:
     """Render workflow & trace inspector tab."""
     st.subheader("Workflow & Trace Inspector")
 
@@ -782,10 +782,11 @@ def render_workflow_inspector(workflows: list[dict[str, Any]], client: httpx.Asy
     thread_id = options[selected_label]
 
     # Fetch details
-    detail = _fetch_workflow_detail(client, thread_id)
+    detail = _fetch_workflow_detail(thread_id)
 
-    if not detail:
-        st.error("Failed to load workflow details")
+    if not detail or (isinstance(detail, dict) and "error" in detail):
+        error_msg = detail.get("error", "Unknown error") if isinstance(detail, dict) else "Unknown error"
+        st.error(f"Failed to load workflow details: {error_msg}")
         return
 
     # Display details
@@ -825,7 +826,7 @@ def render_workflow_inspector(workflows: list[dict[str, Any]], client: httpx.Asy
         _render_agent_traces(detail.get("traces", []))
 
 
-def render_event_stream(client: httpx.AsyncClient) -> None:
+def render_event_stream() -> None:
     """Render live event stream tab."""
     st.subheader("Live Event Stream")
 
@@ -834,7 +835,7 @@ def render_event_stream(client: httpx.AsyncClient) -> None:
         if st.button("Refresh", type="secondary"):
             st.rerun()
 
-    events_data = _fetch_events(client)
+    events_data = _fetch_events()
 
     if events_data and events_data.get("events"):
         events = events_data["events"]
@@ -876,21 +877,15 @@ def main() -> None:
     st.title("🏭 Supply Chain Control Tower")
     st.caption("Multi-agent, human-in-the-loop control tower for electronic component distribution")
 
-    # Initialize async client in session state
-    if "http_client" not in st.session_state:
-        st.session_state.http_client = httpx.AsyncClient(timeout=30.0)
-
-    client = st.session_state.http_client
-
     # Render sidebar and get settings
     sidebar = render_sidebar()
 
     # Check API health
     health = None
     with contextlib.suppress(Exception):
-        health = asyncio.run(api_get(client, "/health"))
+        health = asyncio.run(api_get("/health"))
 
-    if health:
+    if health and not (isinstance(health, dict) and "error" in health):
         sidebar["health_placeholder"].success(
             f"✅ Healthy | Active: {health.get('active_workflows', 0)} | Pending: {health.get('pending_approvals', 0)}"
         )
@@ -902,7 +897,6 @@ def main() -> None:
         try:
             result = asyncio.run(
                 api_post(
-                    client,
                     "/workflows/run",
                     {
                         "order_id": sidebar["order_id"],
@@ -912,13 +906,14 @@ def main() -> None:
                     },
                 )
             )
-            if result:
+            if result and "error" not in result:
                 st.success(
                     f"Workflow started: {result.get('thread_id')} - Status: {result.get('status')}"
                 )
                 st.rerun()
             else:
-                st.error("Failed to start workflow")
+                error_msg = result.get("error", "Unknown error") if result else "Unknown error"
+                st.error(f"Failed to start workflow: {error_msg}")
         except Exception as e:
             st.error(f"Error: {e}")
 
@@ -927,7 +922,6 @@ def main() -> None:
         try:
             result = asyncio.run(
                 api_post(
-                    client,
                     "/sim/trigger",
                     {
                         "count": sidebar["sim_count"],
@@ -936,20 +930,23 @@ def main() -> None:
                     },
                 )
             )
-            if result:
+            if result and "error" not in result:
                 st.success(
                     f"Simulator completed: {result['events_generated']} events, {result['workflows_triggered']} workflows triggered"
                 )
                 st.rerun()
             else:
-                st.error("Failed to run simulator")
+                error_msg = result.get("error", "Unknown error") if result else "Unknown error"
+                st.error(f"Failed to run simulator: {error_msg}")
         except Exception as e:
             st.error(f"Error: {e}")
 
     # Fetch workflows for tabs
     workflows: list[dict[str, Any]] = []
     with contextlib.suppress(Exception):
-        workflows = asyncio.run(api_get(client, "/workflows")) or []
+        workflows_result = asyncio.run(api_get("/workflows"))
+        if workflows_result and not (isinstance(workflows_result, dict) and "error" in workflows_result):
+            workflows = workflows_result or []
 
     # Compute and render KPIs
     metrics = compute_kpi_metrics(workflows)
@@ -961,16 +958,16 @@ def main() -> None:
     )
 
     with tab1:
-        render_approval_queue(workflows, client)
+        render_approval_queue(workflows)
 
     with tab2:
-        render_workflow_inspector(workflows, client)
+        render_workflow_inspector(workflows)
 
     with tab3:
-        render_event_stream(client)
+        render_event_stream()
 
     with tab4:
-        render_scenario_tab(client)
+        render_scenario_tab()
 
 
 if __name__ == "__main__":
