@@ -7,7 +7,7 @@
 | 3 | README.md: Pipeline Overview | "ChromaDB + BM25 + Cross-Encoder Reranker" | Cross-encoder reranker is **not implemented** (only BM25 + vector search + RRF) | Marked as "[PLANNED]" |
 | 4 | README.md: Pipeline Overview | No status indicators | All stages are [BUILT] except cross-encoder | Added [BUILT]/[PLANNED] column |
 | 5 | README.md: Offline Benchmark | Synthetic 10-order test (eval_summary.json) showing $157.99 baseline, $0 CT cost, 0 mitigated | **Production backtest**: 27,079 orders, 28 weekly batches, full_system $6,700 cost, 134 mitigated, net benefit $166.23 | Replaced with actual backtest results table |
-| 6 | README.md: Key Finding | "MILP optimizer correctly identifies no mitigation is optimal" | Full system **does mitigate 134 orders** and beats all baselines | Updated to reflect actual result |
+| 6 | README.md: Key Finding | "MILP optimizer correctly identifies no mitigation is optimal" | Full system **does mitigate 134 orders** and beats all baselines | Updated to reflect actual result (optimizer (CP-SAT)) |
 | 7 | README.md: Model Threshold | "Current value: 0.844" | Actual threshold from models/metrics.json: **0.8444** | Corrected to 0.8444 |
 | 8 | README.md: API Endpoints | "All endpoints under `/api/v1` (currently mounted at root `/` for simplicity)" | Endpoints mounted at **root `/`**, no `/api/v1` prefix exists | Corrected; marked [PLANNED] for future versioning |
 | 9 | README.md: API Endpoints | Missing `/scenarios` and `/scenarios/run` endpoints | These endpoints **exist** in api/main.py | Added to table |
@@ -20,7 +20,7 @@
 | 16 | README.md: Solver Name | "OR-Tools MILP" or "OR-Tools" | **OR-Tools CP-SAT** (exact class: `ortools.sat.python.cp_model`) | Standardized to "OR-Tools CP-SAT" throughout |
 | 17 | docs/backtest.md: Threshold | "Current value: 0.844" | Actual: **0.8444** | Corrected |
 | 18 | docs/backtest.md: Mitigation Action Table | Legacy fixed values for Alternate Supplier ($1000, 15%, 7 days) | **New formulas** in optimizer/options.py use USAID SCMS vendor data (relative improvement, supplier-specific cost multiplier) | Updated table with legacy vs new note |
-| 19 | docs/backtest.md: Policy 5 | "run MILP optimizer" | **OR-Tools CP-SAT MILP optimizer** | Specified solver |
+| 19 | docs/backtest.md: Policy 5 | "run MILP optimizer" | **OR-Tools CP-SAT optimizer** | Specified solver |
 | 20 | docs/backtest.md: Caveats | 12 caveats | **14 caveats** (added USAID SCMS proxy disclosure, inventory reallocation assumption) | Added caveats 13-14 |
 | 21 | docs/backtest.md: Results Summary | Not present | Net cost and net benefit for all 6 policies | Added results summary table |
 | 22 | docs/assumptions.md: Alternate Supplier Table | Duplicate row for `ALTERNATE_SUPPLIER_FIXED_FEE_USD` | Single definition in code | Removed duplicate |

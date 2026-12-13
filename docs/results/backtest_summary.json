@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-13T08:58:18.013323+00:00",
+  "generated_at": "2026-12-13T13:30:36.440576+00:00",
   "config": {
     "weekly_budget_usd": 50000.0,
     "penalty_rate_base": 0.1,
@@ -142,6 +142,7 @@
         "lookup_flagging": 628495.7205025614,
         "model_flagging_fixed": 355023.3557400351,
         "full_system": 56756.85381401751,
+        "optimizer_all_orders": 56689.15631401752,
         "oracle": 55605.996314017524
       }
     },
@@ -156,6 +157,7 @@
         "lookup_flagging": 842493.2205025204,
         "model_flagging_fixed": 468085.85574003414,
         "full_system": 57785.85581401751,
+        "optimizer_all_orders": 57785.85581401751,
         "oracle": 57785.85581401751
       }
     },
@@ -170,6 +172,7 @@
         "lookup_flagging": 1912480.7205025977,
         "model_flagging_fixed": 1033398.3557400008,
         "full_system": 57907.71131401747,
+        "optimizer_all_orders": 57907.71131401747,
         "oracle": 57907.71131401747
       }
     },
@@ -184,6 +187,7 @@
         "lookup_flagging": 620550.8712688318,
         "model_flagging_fixed": 354914.2868129072,
         "full_system": 56485.4868767059,
+        "optimizer_all_orders": 54037.11801551634,
         "oracle": 51396.91551551634
       }
     },
@@ -198,6 +202,7 @@
         "lookup_flagging": 834548.3712687908,
         "model_flagging_fixed": 467976.7868129062,
         "full_system": 57569.223814017496,
+        "optimizer_all_orders": 56838.09081401752,
         "oracle": 56668.84706401752
       }
     },
@@ -212,6 +217,7 @@
         "lookup_flagging": 1904535.8712688682,
         "model_flagging_fixed": 1033289.2868128729,
         "full_system": 57907.71131401747,
+        "optimizer_all_orders": 57907.71131401747,
         "oracle": 57907.71131401747
       }
     },
@@ -226,6 +232,7 @@
         "lookup_flagging": 616367.0195780328,
         "model_flagging_fixed": 354859.35843193793,
         "full_system": 56477.7976567385,
+        "optimizer_all_orders": 52922.30882733255,
         "oracle": 49266.64382733255
       }
     },
@@ -240,6 +247,7 @@
         "lookup_flagging": 830364.5195779918,
         "model_flagging_fixed": 467921.85843193694,
         "full_system": 57569.223814017496,
+        "optimizer_all_orders": 56431.905814017526,
         "oracle": 56262.662064017524
       }
     },
@@ -254,6 +262,7 @@
         "lookup_flagging": 1900352.0195780692,
         "model_flagging_fixed": 1033234.3584319036,
         "full_system": 57907.71131401747,
+        "optimizer_all_orders": 57907.71131401747,
         "oracle": 57907.71131401747
       }
     },
@@ -268,6 +277,7 @@
         "lookup_flagging": 664426.5034206961,
         "model_flagging_fixed": 400982.1654962169,
         "full_system": 109891.07414300574,
+        "optimizer_all_orders": 106817.71234766091,
         "oracle": 104109.8123476609
       }
     },
@@ -282,6 +292,7 @@
         "lookup_flagging": 878424.0034206551,
         "model_flagging_fixed": 514044.6654962159,
         "full_system": 113852.19512803502,
+        "optimizer_all_orders": 113209.06887803505,
         "oracle": 112870.58137803504
       }
     },
@@ -296,6 +307,7 @@
         "lookup_flagging": 1948411.5034207324,
         "model_flagging_fixed": 1079357.1654961826,
         "full_system": 115815.42262803494,
+        "optimizer_all_orders": 115815.42262803494,
         "oracle": 115815.42262803494
       }
     },
@@ -310,6 +322,7 @@
         "lookup_flagging": 648536.8049532368,
         "model_flagging_fixed": 400764.02764196106,
         "full_system": 108007.18346301341,
+        "optimizer_all_orders": 93078.14139795298,
         "oracle": 84886.74389795297
       }
     },
@@ -324,6 +337,7 @@
         "lookup_flagging": 862534.3049531959,
         "model_flagging_fixed": 513826.52764196007,
         "full_system": 113463.94156039484,
+        "optimizer_all_orders": 110756.60687430974,
         "oracle": 105848.53812430974
       }
     },
@@ -338,6 +352,7 @@
         "lookup_flagging": 1932521.8049532732,
         "model_flagging_fixed": 1079139.0276419267,
         "full_system": 115815.42262803494,
+        "optimizer_all_orders": 115815.42262803494,
         "oracle": 115815.42262803494
       }
     },
@@ -352,6 +367,7 @@
         "lookup_flagging": 640169.1015716388,
         "model_flagging_fixed": 400654.1708800225,
         "full_system": 107648.72140411612,
+        "optimizer_all_orders": 85730.55140527054,
         "oracle": 77132.96890527054
       }
     },
@@ -366,6 +382,7 @@
         "lookup_flagging": 854166.6015715979,
         "model_flagging_fixed": 513716.6708800215,
         "full_system": 113401.17487046003,
+        "optimizer_all_orders": 108411.32461657794,
         "oracle": 101641.57461657794
       }
     },
@@ -380,6 +397,7 @@
         "lookup_flagging": 1924154.1015716752,
         "model_flagging_fixed": 1079029.1708799882,
         "full_system": 115815.42262803494,
+        "optimizer_all_orders": 115571.711628035,
         "oracle": 114894.736628035
       }
     },
@@ -394,6 +412,7 @@
         "lookup_flagging": 772218.8521750973,
         "model_flagging_fixed": 538858.594764753,
         "full_system": 255675.3359529806,
+        "optimizer_all_orders": 220903.96223436517,
         "oracle": 199144.94347064145
       }
     },
@@ -408,6 +427,7 @@
         "lookup_flagging": 986216.3521750564,
         "model_flagging_fixed": 651921.0947647521,
         "full_system": 274690.48962239997,
+        "optimizer_all_orders": 267007.085134038,
         "oracle": 260237.335134038
       }
     },
@@ -422,6 +442,7 @@
         "lookup_flagging": 2056203.8521751338,
         "model_flagging_fixed": 1217233.5947647188,
         "full_system": 287169.14407008915,
+        "optimizer_all_orders": 286661.41282008914,
         "oracle": 285984.4378200891
       }
     },
@@ -436,6 +457,7 @@
         "lookup_flagging": 732494.606006451,
         "model_flagging_fixed": 538313.2501291133,
         "full_system": 248704.382089344,
+        "optimizer_all_orders": 163011.90813421653,
         "oracle": 119302.87475938356
       }
     },
@@ -450,6 +472,7 @@
         "lookup_flagging": 946492.10600641,
         "model_flagging_fixed": 651375.7501291124,
         "full_system": 270017.9586575347,
+        "optimizer_all_orders": 237867.26525125856,
         "oracle": 218499.57733260194
       }
     },
@@ -464,6 +487,7 @@
         "lookup_flagging": 2016479.6060064873,
         "model_flagging_fixed": 1216688.250129079,
         "full_system": 286153.68157008913,
+        "optimizer_all_orders": 282159.5290700891,
         "oracle": 280805.5790700891
       }
     },
@@ -478,6 +502,7 @@
         "lookup_flagging": 711575.3475524588,
         "model_flagging_fixed": 538038.608224267,
         "full_system": 247808.22694210082,
+        "optimizer_all_orders": 142614.9982707694,
         "oracle": 97355.96232938496
       }
     },
@@ -492,6 +517,7 @@
         "lookup_flagging": 925572.8475524178,
         "model_flagging_fixed": 651101.108224266,
         "full_system": 269121.80351029156,
+        "optimizer_all_orders": 224991.2825296694,
         "oracle": 202383.23758155692
       }
     },
@@ -506,6 +532,7 @@
         "lookup_flagging": 1995560.347552495,
         "model_flagging_fixed": 1216413.6082242327,
         "full_system": 285703.1059261517,
+        "optimizer_all_orders": 280355.00342615164,
         "oracle": 278324.07842615165
       }
     },
@@ -520,6 +547,7 @@
         "lookup_flagging": 951872.7667657679,
         "model_flagging_fixed": 768652.6435456527,
         "full_system": 490142.42616069986,
+        "optimizer_all_orders": 392246.55086998036,
         "oracle": 338756.1038267958
       }
     },
@@ -534,6 +562,7 @@
         "lookup_flagging": 1165870.266765727,
         "model_flagging_fixed": 881715.1435456518,
         "full_system": 520299.7210952414,
+        "optimizer_all_orders": 487822.2351187995,
         "oracle": 466397.2716106743
       }
     },
@@ -548,6 +577,7 @@
         "lookup_flagging": 2235857.7667658045,
         "model_flagging_fixed": 1447027.6435456185,
         "full_system": 567568.5381401783,
+        "optimizer_all_orders": 566891.5631401781,
         "oracle": 556059.9631401781
       }
     },
@@ -562,6 +592,7 @@
         "lookup_flagging": 872424.2744284752,
         "model_flagging_fixed": 767561.9542743734,
         "full_system": 475893.99498926586,
+        "optimizer_all_orders": 276063.06126843306,
         "oracle": 188157.4438464403
       }
     },
@@ -576,7 +607,8 @@
         "lookup_flagging": 1086421.7744284342,
         "model_flagging_fixed": 880624.4542743724,
         "full_system": 507237.76446242817,
-        "oracle": 387641.3340017798
+        "optimizer_all_orders": 425807.6242525172,
+        "oracle": 387505.85774744925
       }
     },
     {
@@ -590,6 +622,7 @@
         "lookup_flagging": 2156409.2744285115,
         "model_flagging_fixed": 1445936.9542743391,
         "full_system": 564854.8687670622,
+        "optimizer_all_orders": 541245.5087933542,
         "oracle": 514475.49199127423
       }
     },
@@ -604,6 +637,7 @@
         "lookup_flagging": 830585.7575204908,
         "model_flagging_fixed": 767012.6704646808,
         "full_system": 473878.2883609804,
+        "optimizer_all_orders": 235712.99865403882,
         "oracle": 144209.5490005992
       }
     },
@@ -618,6 +652,7 @@
         "lookup_flagging": 1044583.2575204498,
         "model_flagging_fixed": 880075.1704646797,
         "full_system": 505310.0591679419,
+        "optimizer_all_orders": 400597.1846396948,
         "oracle": 354839.56891311385
       }
     },
@@ -632,6 +667,7 @@
         "lookup_flagging": 2114570.757520527,
         "model_flagging_fixed": 1445387.6704646465,
         "full_system": 564777.9765673882,
+        "optimizer_all_orders": 530291.2609963265,
         "oracle": 497342.3836745863
       }
     },
@@ -646,6 +682,7 @@
         "lookup_flagging": 1490834.5105378074,
         "model_flagging_fixed": 1458034.7898883973,
         "full_system": 1190984.2607244772,
+        "optimizer_all_orders": 904676.7911718265,
         "oracle": 771949.1270669884
       }
     },
@@ -660,6 +697,7 @@
         "lookup_flagging": 1704832.0105377664,
         "model_flagging_fixed": 1571097.2898883964,
         "full_system": 1228365.2430044129,
+        "optimizer_all_orders": 1147406.977078777,
         "oracle": 1091103.4290126557
       }
     },
@@ -674,6 +712,7 @@
         "lookup_flagging": 2774819.5105378437,
         "model_flagging_fixed": 2136409.7898883633,
         "full_system": 1366367.3105346812,
+        "optimizer_all_orders": 1352230.5196849594,
         "oracle": 1321902.5129353337
       }
     },
@@ -688,6 +727,7 @@
         "lookup_flagging": 1292213.2796945646,
         "model_flagging_fixed": 1455308.0667101995,
         "full_system": 1153866.137291134,
+        "optimizer_all_orders": 615216.5206710846,
         "oracle": 394842.4210579558
       }
     },
@@ -702,6 +742,7 @@
         "lookup_flagging": 1506210.7796945237,
         "model_flagging_fixed": 1568370.5667101985,
         "full_system": 1193628.8190908614,
+        "optimizer_all_orders": 989628.7012562935,
         "oracle": 893467.1351726113
       }
     },
@@ -716,6 +757,7 @@
         "lookup_flagging": 2576198.279694601,
         "model_flagging_fixed": 2133683.0667101652,
         "full_system": 1352747.642970842,
+        "optimizer_all_orders": 1278985.1382340414,
         "oracle": 1212059.9674781815
       }
     },
@@ -730,6 +772,7 @@
         "lookup_flagging": 1187616.987424587,
         "model_flagging_fixed": 1453934.8571859668,
         "full_system": 1149022.3878697914,
+        "optimizer_all_orders": 514341.36413509754,
         "oracle": 286259.1734093128
       }
     },
@@ -744,6 +787,7 @@
         "lookup_flagging": 1401614.487424546,
         "model_flagging_fixed": 1566997.3571859659,
         "full_system": 1189249.5557745125,
+        "optimizer_all_orders": 925248.6860543715,
         "oracle": 812208.5629077863
       }
     },
@@ -758,6 +802,7 @@
         "lookup_flagging": 2471601.987424623,
         "model_flagging_fixed": 2132309.857185933,
         "full_system": 1349546.2721704794,
+        "optimizer_all_orders": 1257014.919349748,
         "oracle": 1169227.1966864644
       }
     },
@@ -772,6 +817,7 @@
         "lookup_flagging": 2389104.0834911875,
         "model_flagging_fixed": 2607005.0337929414,
         "full_system": 2351028.326838955,
+        "optimizer_all_orders": 1757395.920337403,
         "oracle": 1493937.4991339766
       }
     },
@@ -786,6 +832,7 @@
         "lookup_flagging": 2603101.5834911466,
         "model_flagging_fixed": 2720067.5337929404,
         "full_system": 2406803.5797588257,
+        "optimizer_all_orders": 2241231.139330595,
         "oracle": 2132278.367501492
       }
     },
@@ -800,6 +847,7 @@
         "lookup_flagging": 3673089.083491224,
         "model_flagging_fixed": 3285380.0337929074,
         "full_system": 2683314.8361978163,
+        "optimizer_all_orders": 2655041.8643699186,
         "oracle": 2594385.6677230694
       }
     },
@@ -814,7 +862,8 @@
         "lookup_flagging": 1991861.6218047028,
         "model_flagging_fixed": 2601551.5874365456,
         "full_system": 2276793.2577500185,
-        "oracle": 739724.2156704178
+        "optimizer_all_orders": 1180472.2863421692,
+        "oracle": 740942.5812216719
       }
     },
     {
@@ -828,6 +877,7 @@
         "lookup_flagging": 2205859.121804662,
         "model_flagging_fixed": 2714614.0874365447,
         "full_system": 2337330.7319317227,
+        "optimizer_all_orders": 1925725.062691824,
         "oracle": 1735384.6690187117
       }
     },
@@ -842,6 +892,7 @@
         "lookup_flagging": 3275846.6218047393,
         "model_flagging_fixed": 3279926.587436511,
         "full_system": 2656075.636390333,
+        "optimizer_all_orders": 2510987.8321782844,
         "oracle": 2374700.759956363
       }
     },
@@ -856,6 +907,7 @@
         "lookup_flagging": 1782669.037264747,
         "model_flagging_fixed": 2598805.1683880803,
         "full_system": 2273192.346518645,
+        "optimizer_all_orders": 976503.1877076953,
         "oracle": 525265.1535172939
       }
     },
@@ -870,6 +922,7 @@
         "lookup_flagging": 1996666.537264706,
         "model_flagging_fixed": 2711867.6683880794,
         "full_system": 2328572.205299025,
+        "optimizer_all_orders": 1800570.465858743,
         "oracle": 1574490.2195655727
       }
     },
@@ -884,6 +937,7 @@
         "lookup_flagging": 3066654.0372647834,
         "model_flagging_fixed": 3277180.1683880463,
         "full_system": 2649673.030316618,
+        "optimizer_all_orders": 2453779.604981627,
         "oracle": 2289035.2183729284
       }
     },
@@ -898,6 +952,7 @@
         "lookup_flagging": 4185643.229397949,
         "model_flagging_fixed": 4904945.52160203,
         "full_system": 4669125.245431593,
+        "optimizer_all_orders": 3464831.085674806,
         "oracle": 2937914.2432679534
       }
     },
@@ -912,6 +967,7 @@
         "lookup_flagging": 4399640.729397908,
         "model_flagging_fixed": 5018008.021602029,
         "full_system": 4763680.253267651,
+        "optimizer_all_orders": 4439846.215257273,
         "oracle": 4214629.828752985
       }
     },
@@ -926,6 +982,7 @@
         "lookup_flagging": 5469628.229397985,
         "model_flagging_fixed": 5583320.521601995,
         "full_system": 5317210.497395633,
+        "optimizer_all_orders": 5260664.553739837,
         "oracle": 5139352.038844097
       }
     },
@@ -940,6 +997,7 @@
         "lookup_flagging": 3391158.306024979,
         "model_flagging_fixed": 4894038.628889238,
         "full_system": 4521381.352484687,
+        "optimizer_all_orders": 2310983.8176843384,
         "oracle": 1429487.2839112903
       }
     },
@@ -954,6 +1012,7 @@
         "lookup_flagging": 3605155.806024938,
         "model_flagging_fixed": 5007101.128889237,
         "full_system": 4624734.557613445,
+        "optimizer_all_orders": 3801523.219133648,
         "oracle": 3421923.5333228093
       }
     },
@@ -968,6 +1027,7 @@
         "lookup_flagging": 4675143.306025015,
         "model_flagging_fixed": 5572413.628889204,
         "full_system": 5262731.962667288,
+        "optimizer_all_orders": 4977972.018715504,
         "oracle": 4699982.344912726
       }
     },
@@ -982,6 +1042,7 @@
         "lookup_flagging": 2972773.1369450674,
         "model_flagging_fixed": 4888545.790792308,
         "full_system": 4520659.64303729,
+        "optimizer_all_orders": 1903045.6204153907,
         "oracle": 1000569.2813935222
       }
     },
@@ -996,6 +1057,7 @@
         "lookup_flagging": 3186770.6369450265,
         "model_flagging_fixed": 5001608.290792307,
         "full_system": 4607217.50434805,
+        "optimizer_all_orders": 3551214.025467486,
         "oracle": 3099053.5328811454
       }
     },
@@ -1010,6 +1072,7 @@
         "lookup_flagging": 4256758.136945104,
         "model_flagging_fixed": 5566920.790792273,
         "full_system": 5249926.750519858,
+        "optimizer_all_orders": 4858140.034963254,
         "oracle": 4528651.261745857
       }
     },
@@ -1024,6 +1087,7 @@
         "lookup_flagging": 7778721.521211471,
         "model_flagging_fixed": 9500826.497220205,
         "full_system": 9297119.954052292,
+        "optimizer_all_orders": 6887689.044374611,
         "oracle": 5825867.731535907
       }
     },
@@ -1038,7 +1102,8 @@
         "lookup_flagging": 7992719.02121143,
         "model_flagging_fixed": 9613888.997220205,
         "full_system": 9477433.600285303,
-        "oracle": 8379332.7512559695
+        "optimizer_all_orders": 8837076.8550103,
+        "oracle": 8379332.751255971
       }
     },
     {
@@ -1052,6 +1117,7 @@
         "lookup_flagging": 9062706.521211507,
         "model_flagging_fixed": 10179201.497220172,
         "full_system": 10585001.819791265,
+        "optimizer_all_orders": 10471909.932479674,
         "oracle": 10229285.145892277
       }
     },
@@ -1066,6 +1132,7 @@
         "lookup_flagging": 6189751.6744655315,
         "model_flagging_fixed": 9479012.711794622,
         "full_system": 9009543.866668675,
+        "optimizer_all_orders": 4572006.880368677,
         "oracle": 2813887.789245622
       }
     },
@@ -1080,6 +1147,7 @@
         "lookup_flagging": 6403749.1744654905,
         "model_flagging_fixed": 9592075.211794622,
         "full_system": 9199542.20897689,
+        "optimizer_all_orders": 7566099.092872043,
         "oracle": 6793920.160395619
       }
     },
@@ -1094,6 +1162,7 @@
         "lookup_flagging": 7473736.674465567,
         "model_flagging_fixed": 10157387.711794589,
         "full_system": 10476044.750334574,
+        "optimizer_all_orders": 9906524.862431007,
         "oracle": 9350545.514825452
       }
     },
@@ -1108,6 +1177,7 @@
         "lookup_flagging": 5352981.336305708,
         "model_flagging_fixed": 9468027.035600761,
         "full_system": 9015594.23607458,
+        "optimizer_all_orders": 3756130.485830781,
         "oracle": 1951177.8077870444
       }
     },
@@ -1122,6 +1192,7 @@
         "lookup_flagging": 5566978.836305667,
         "model_flagging_fixed": 9581089.535600761,
         "full_system": 9164508.1024461,
+        "optimizer_all_orders": 7052501.144684971,
         "oracle": 6148180.159512291
       }
     },
@@ -1136,6 +1207,7 @@
         "lookup_flagging": 6636966.336305745,
         "model_flagging_fixed": 10146402.035600727,
         "full_system": 10450434.326039715,
+        "optimizer_all_orders": 9666860.894926507,
         "oracle": 9007883.348491713
       }
     }

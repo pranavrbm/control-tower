@@ -1,14 +1,15 @@
 """Backtest Evaluation Suite for the Control Tower.
 
-Compares six policies on REALIZED outcomes from the test split, grouped into
+Compares seven policies on REALIZED outcomes from the test split, grouped into
 weekly batches by order date:
 
 1. no_action: $0 spend, 0 delay reduction, full realized SLA penalty
 2. always_expedite_flagged: always expedites every order flagged by the model
 3. lookup_flagging: shipping-mode lookup (TRAIN late rate > threshold) + fixed expedite
 4. model_flagging_fixed: model flagging plus fixed expedite action
-5. full_system: model flagging plus MILP optimizer under weekly budget
-6. oracle: knows true labels (upper bound, NOT deployable)
+5. full_system: model flagging plus optimizer (CP-SAT) under weekly budget
+6. optimizer_all_orders: optimizer (CP-SAT) on ALL orders (no flag gate) under weekly budget
+7. oracle: knows true labels (upper bound, NOT deployable)
 
 Decision code uses ONLY feature columns and the model's calibrated predicted probability.
 It NEVER reads late_delivery_risk or delay_days; those are used only to compute realized outcomes.
@@ -112,6 +113,7 @@ PolicyName = Literal[
     "lookup_flagging",
     "model_flagging_fixed",
     "full_system",
+    "optimizer_all_orders",
     "oracle",
 ]
 
@@ -931,7 +933,7 @@ def evaluate_full_system(
     orders: list[OrderRecord],
     config: EvalConfig,
 ) -> PolicyBatchMetrics:
-    """Policy (e): Model flagging plus MILP optimizer under weekly budget."""
+    """Policy (e): Model flagging plus optimizer (CP-SAT) under weekly budget."""
     _verify_no_forbidden_columns(
         "evaluate_full_system", decision_inputs[0] if decision_inputs else None
     )
@@ -991,12 +993,83 @@ def evaluate_full_system(
     )
 
 
+def evaluate_optimizer_all_orders(
+    decision_inputs: list[DecisionInput],
+    orders: list[OrderRecord],
+    config: EvalConfig,
+) -> PolicyBatchMetrics:
+    """Policy (f): Optimizer (CP-SAT) on ALL orders - no flag gate.
+
+    This policy runs the optimizer on every order using the calibrated probability
+    (no threshold filtering), under the same weekly budget constraint.
+    It represents the performance if we optimize without a pre-selection gate.
+    """
+    _verify_no_forbidden_columns(
+        "evaluate_optimizer_all_orders", decision_inputs[0] if decision_inputs else None
+    )
+
+    # No flag gate - all orders go to optimizer
+    flagged = decision_inputs
+    flagged_ids = {o.order_id for o in flagged}
+
+    cls_metrics = _compute_classification_metrics(orders, flagged_ids)
+
+    problems = _build_optimization_problems(
+        flagged,
+        config.penalty_rate,
+        config.effectiveness_multiplier,
+        config.fixed_fee_multiplier,
+        config.include_inventory_reallocation,
+    )
+
+    if problems:
+        constraints = OptimizationConstraints(
+            max_budget_usd=config.weekly_budget,
+            supplier_capacities={},
+            min_delay_reduction_days=0.0,
+            require_action_per_order=False,
+            time_limit_seconds=10.0,
+        )
+        result = solve_mitigation_plan(problems, constraints)
+
+        mitigation_cost = result.total_mitigation_cost_usd
+        orders_mitigated = len(result.selected_options)
+        realized_penalty = _compute_realized_penalty_from_optimizer(orders, result, config.penalty_rate)
+    else:
+        mitigation_cost = 0.0
+        orders_mitigated = 0
+        realized_penalty = _compute_realized_penalty_no_mitigation(orders, config.penalty_rate)
+
+    tp = cls_metrics["tp"]
+    fp = cls_metrics["fp"]
+    tn = cls_metrics["tn"]
+    fn = cls_metrics["fn"]
+
+    net_cost = mitigation_cost + realized_penalty
+    recall = 0.0 if (tp + fn) == 0 else tp / (tp + fn)
+    far = 0.0 if (fp + tn) == 0 else fp / (fp + tn)
+
+    return PolicyBatchMetrics(
+        mitigation_cost_usd=mitigation_cost,
+        realized_penalty_usd=realized_penalty,
+        net_total_cost_usd=net_cost,
+        orders_flagged=len(flagged),
+        orders_mitigated=orders_mitigated,
+        recall_on_truly_late=recall,
+        false_alert_rate=far,
+        true_positives=tp,
+        false_positives=fp,
+        true_negatives=tn,
+        false_negatives=fn,
+    )
+
+
 def evaluate_oracle(
     decision_inputs: list[DecisionInput],
     orders: list[OrderRecord],
     config: EvalConfig,
 ) -> PolicyBatchMetrics:
-    """Policy (f): Oracle - knows true labels (upper bound, NOT deployable).
+    """Policy (g): Oracle - knows true labels (upper bound, NOT deployable).
 
     This policy knows which orders are actually late and optimizes mitigation
     only for those orders. It represents the theoretical ceiling of performance.
@@ -1066,13 +1139,14 @@ def evaluate_all_policies_on_batch(
     orders: list[OrderRecord],
     config: EvalConfig,
 ) -> dict[str, PolicyBatchMetrics]:
-    """Evaluate all six policies on a single batch of orders."""
+    """Evaluate all seven policies on a single batch of orders."""
     return {
         "no_action": evaluate_no_action(decision_inputs, orders, config.penalty_rate),
         "always_expedite_flagged": evaluate_always_expedite_flagged(decision_inputs, orders, config),
         "lookup_flagging": evaluate_lookup_flagging(decision_inputs, orders, config),
         "model_flagging_fixed": evaluate_model_flagging_fixed(decision_inputs, orders, config),
         "full_system": evaluate_full_system(decision_inputs, orders, config),
+        "optimizer_all_orders": evaluate_optimizer_all_orders(decision_inputs, orders, config),
         "oracle": evaluate_oracle(decision_inputs, orders, config),
     }
 
@@ -1442,6 +1516,7 @@ def aggregate_batch_results(
         "lookup_flagging",
         "model_flagging_fixed",
         "full_system",
+        "optimizer_all_orders",
         "oracle",
     ]
     aggregated = {}
@@ -1520,7 +1595,7 @@ def run_sensitivity_analysis(  # noqa: PLR0913, PLR0917
     sampled_decision_inputs = [d for d in all_decision_inputs if d.order_id in sampled_order_ids]
 
     log.info(
-        "Sensitivity analysis: using %d sampled orders for MILP policies (full_system, oracle)",
+        "Sensitivity analysis: using %d sampled orders for optimizer (CP-SAT) policies (full_system, oracle)",
         len(sampled_orders),
     )
 
@@ -1568,6 +1643,9 @@ def run_sensitivity_analysis(  # noqa: PLR0913, PLR0917
                 metrics = evaluate_full_system(sampled_decision_inputs, sampled_orders, config_sampled)
                 scale_factor = len(all_orders) / len(sampled_orders)
                 policy_costs["full_system"] = metrics.net_total_cost_usd * scale_factor
+
+                metrics = evaluate_optimizer_all_orders(sampled_decision_inputs, sampled_orders, config_sampled)
+                policy_costs["optimizer_all_orders"] = metrics.net_total_cost_usd * scale_factor
 
                 metrics = evaluate_oracle(sampled_decision_inputs, sampled_orders, config_sampled)
                 policy_costs["oracle"] = metrics.net_total_cost_usd * scale_factor
@@ -1666,12 +1744,13 @@ def print_results_table(
         "lookup_flagging",
         "model_flagging_fixed",
         "full_system",
+        "optimizer_all_orders",
         "oracle",
     ]
 
-    print("\n" + "=" * 160)
+    print("\n" + "=" * 180)
     print("CONTROL TOWER - BACKTEST EVALUATION REPORT (Realized Outcomes)")
-    print("=" * 160)
+    print("=" * 180)
 
     headers = [
         "Metric",
@@ -1680,6 +1759,7 @@ def print_results_table(
         "Lookup Flag",
         "Model Flag + Fixed",
         "Full System (optimizer)",
+        "Optimizer All Orders",
         "Oracle (Upper Bound)",
     ]
     no_action_net_cost = aggregated["no_action"].total_net_cost_usd
@@ -1770,7 +1850,7 @@ def print_results_table(
         ],
     ]
 
-    col_widths = [32, 19, 19, 19, 19, 19, 19]
+    col_widths = [32, 19, 19, 19, 19, 19, 19, 19]
     header_line = " | ".join(h.ljust(w) for h, w in zip(headers, col_widths, strict=False))
     separator = "-+-".join("-" * w for w in col_widths)
     print(header_line)
@@ -1788,7 +1868,7 @@ def print_results_table(
 
     print()
     print("NOTE: 'oracle' is an UPPER BOUND (knows true labels) - NOT DEPLOYABLE")
-    print("=" * 160)
+    print("=" * 180)
 
 
 def print_action_usage_table(action_usage: dict[str, list[ActionUsageStats]]) -> None:
@@ -1961,6 +2041,7 @@ def generate_markdown_report(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917
         "lookup_flagging",
         "model_flagging_fixed",
         "full_system",
+        "optimizer_all_orders",
         "oracle",
     ]
 
@@ -1983,8 +2064,8 @@ def generate_markdown_report(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917
     lines.extend(
         [
             "## Policy Comparison",
-            "| Metric | No Action | Always Expedite | Lookup Flag | Model Flag + Fixed | Full System (optimizer) | Oracle (Upper Bound) |",
-            "|--------|-----------|-----------------|-------------|--------------------|-------------------------|----------------------|",
+            "| Metric | No Action | Always Expedite | Lookup Flag | Model Flag + Fixed | Full System (optimizer) | Optimizer All Orders | Oracle (Upper Bound) |",
+            "|--------|-----------|-----------------|-------------|--------------------|-------------------------|----------------------|----------------------|",
         ]
     )
 
@@ -2225,8 +2306,8 @@ def generate_markdown_report(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917
         [
             "",
             "## Sensitivity Analysis",
-            "| Penalty Rate | Effectiveness | Fixed-Fee Mult | Best Policy | No Action | Always Expedite | Lookup Flag | Model Fixed | Full System | Oracle |",
-            "|--------------|---------------|----------------|-------------|-----------|-----------------|-------------|-------------|-------------|--------|",
+            "| Penalty Rate | Effectiveness | Fixed-Fee Mult | Best Policy | No Action | Always Expedite | Lookup Flag | Model Fixed | Full System | Optimizer All Orders | Oracle |",
+            "|--------------|---------------|----------------|-------------|-----------|-----------------|-------------|-------------|-------------|----------------------|--------|",
         ]
     )
 
@@ -2236,7 +2317,7 @@ def generate_markdown_report(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917
             f"| {sr.penalty_rate:.2f} | {sr.effectiveness:.2f} | {sr.fixed_fee_multiplier:.2f} | {sr.best_policy} | "
             f"${costs['no_action']:,.0f} | ${costs['always_expedite_flagged']:,.0f} | "
             f"${costs['lookup_flagging']:,.0f} | ${costs['model_flagging_fixed']:,.0f} | "
-            f"${costs['full_system']:,.0f} | ${costs['oracle']:,.0f} |"
+            f"${costs['full_system']:,.0f} | ${costs['optimizer_all_orders']:,.0f} | ${costs['oracle']:,.0f} |"
         )
 
     lines.extend(
@@ -2262,7 +2343,10 @@ def generate_markdown_report(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917
             "### Weekly Budget",
             f"- Fixed weekly mitigation budget: **${WEEKLY_BUDGET_USD:,.0f}** (applies to full_system policy only).",
             "### Model Threshold",
-            "- Uses optimal threshold from `models/metrics.json` (cost-minimizing on validation).",
+            "- Uses optimal threshold from `models/metrics.json` (higher of cost-based and review-capacity thresholds).",
+            f"- Cost-based threshold (c_false / (c_false + c_miss)): **0.241**.",
+            f"- Review-capacity threshold (80th percentile of validation probabilities): **0.844**.",
+            f"- **Binding threshold: 0.844 (review-capacity)**, because it is higher than the cost-based threshold.",
             f"- Current value: **{load_threshold():.3f}**.",
             "## Evaluation Methodology",
             "- **Test data**: Chronological split (last 15% of data by order date), no leakage.",
@@ -2280,10 +2364,11 @@ def generate_markdown_report(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917
             + f"{LOOKUP_LATE_RATE_THRESHOLD:.0%}"
             + ", apply fixed expedite.",
             "4. **model_flagging_fixed**: Flag by model, apply fixed expedite (no optimization).",
-            "5. **full_system**: Flag by model, run MILP optimizer under weekly budget to select best mix of actions.",
-            "6. **oracle**: Knows true labels - **upper bound, NOT DEPLOYABLE**.",
+            "5. **full_system**: Flag by model, run optimizer (CP-SAT) under weekly budget to select best mix of actions.",
+            "6. **optimizer_all_orders**: Run optimizer (CP-SAT) on ALL orders (no flag gate) under weekly budget.",
+            "7. **oracle**: Knows true labels - **upper bound, NOT DEPLOYABLE**.",
             "## Key Caveats",
-            "1. **Assumptions are not validated**: Delay reductions, costs, and confidences are literature-based estimates.",
+            "1. **Assumptions are not validated**: Delay reductions, costs, and confidences are illustrative assumptions with no source.",
             "2. **Single action per order**: Full system optimizer selects at most one action per order (or none).",
             "3. **No capacity constraints**: Supplier/inventory capacity limits not modeled in backtest.",
             "4. **Perfect execution assumed**: Mitigation actions assumed to execute with estimated cost/delay reduction.",
@@ -2319,6 +2404,7 @@ def _plot_cost_breakdown(aggregated: dict[str, AggregatedPolicyMetrics], output_
         "lookup_flagging",
         "model_flagging_fixed",
         "full_system",
+        "optimizer_all_orders",
         "oracle",
     ]
     policy_labels = {
@@ -2327,9 +2413,10 @@ def _plot_cost_breakdown(aggregated: dict[str, AggregatedPolicyMetrics], output_
         "lookup_flagging": "Lookup Flag",
         "model_flagging_fixed": "Model Flag + Fixed",
         "full_system": "Full System (optimizer)",
+        "optimizer_all_orders": "Optimizer All Orders",
         "oracle": "Oracle (Upper Bound)",
     }
-    colors = ["#999999", "#e74c3c", "#f39c12", "#3498db", "#2ecc71", "#9b59b6"]
+    colors = ["#999999", "#e74c3c", "#f39c12", "#3498db", "#2ecc71", "#1abc9c", "#9b59b6"]
 
     fig, ax = plt.subplots(figsize=(14, 6))
     x = np.arange(len(policies))
@@ -2363,6 +2450,7 @@ def _plot_net_cost_comparison(
         "lookup_flagging",
         "model_flagging_fixed",
         "full_system",
+        "optimizer_all_orders",
         "oracle",
     ]
     policy_labels = {
@@ -2371,9 +2459,10 @@ def _plot_net_cost_comparison(
         "lookup_flagging": "Lookup Flag",
         "model_flagging_fixed": "Model Flag + Fixed",
         "full_system": "Full System (optimizer)",
+        "optimizer_all_orders": "Optimizer All Orders",
         "oracle": "Oracle (Upper Bound)",
     }
-    colors = ["#999999", "#e74c3c", "#f39c12", "#3498db", "#2ecc71", "#9b59b6"]
+    colors = ["#999999", "#e74c3c", "#f39c12", "#3498db", "#2ecc71", "#1abc9c", "#9b59b6"]
 
     fig, ax = plt.subplots(figsize=(14, 6))
     x = np.arange(len(policies))
@@ -2420,6 +2509,7 @@ def _plot_recall_vs_far(aggregated: dict[str, AggregatedPolicyMetrics], output_d
         "lookup_flagging",
         "model_flagging_fixed",
         "full_system",
+        "optimizer_all_orders",
         "oracle",
     ]
     policy_labels = {
@@ -2428,9 +2518,10 @@ def _plot_recall_vs_far(aggregated: dict[str, AggregatedPolicyMetrics], output_d
         "lookup_flagging": "Lookup Flag",
         "model_flagging_fixed": "Model Flag + Fixed",
         "full_system": "Full System (optimizer)",
+        "optimizer_all_orders": "Optimizer All Orders",
         "oracle": "Oracle (Upper Bound)",
     }
-    colors = ["#999999", "#e74c3c", "#f39c12", "#3498db", "#2ecc71", "#9b59b6"]
+    colors = ["#999999", "#e74c3c", "#f39c12", "#3498db", "#2ecc71", "#1abc9c", "#9b59b6"]
 
     fig, ax = plt.subplots(figsize=(8, 6))
     for i, p in enumerate(policies):
@@ -2500,6 +2591,7 @@ def _plot_sensitivity_heatmap(
         "lookup_flagging",
         "model_flagging_fixed",
         "full_system",
+        "optimizer_all_orders",
         "oracle",
     ]
     policy_labels = {
@@ -2508,6 +2600,7 @@ def _plot_sensitivity_heatmap(
         "lookup_flagging": "Lookup Flag",
         "model_flagging_fixed": "Model Fixed",
         "full_system": "Full System",
+        "optimizer_all_orders": "Optimizer All Orders",
         "oracle": "Oracle",
     }
 
@@ -2869,7 +2962,10 @@ def write_backtest_docs(  # noqa: PLR0913, PLR0917
             "### Weekly Budget\n",
             f"- Fixed weekly mitigation budget: **${WEEKLY_BUDGET_USD:,.0f}** (applies to full_system policy only).\n",
             "### Model Threshold\n",
-            "- Uses optimal threshold from `models/metrics.json` (cost-minimizing on validation).\n",
+            "- Uses optimal threshold from `models/metrics.json` (higher of cost-based and review-capacity thresholds).\n",
+            "- Cost-based threshold (c_false / (c_false + c_miss)): **0.241**.\n",
+            "- Review-capacity threshold (80th percentile of validation probabilities): **0.844**.\n",
+            "- **Binding threshold: 0.844 (review-capacity)**, because it is higher than the cost-based threshold.\n",
             f"- Current value: **{load_threshold():.3f}**.\n",
             "## Evaluation Methodology\n",
             "- **Test data**: Chronological split (last 15% of data by order date), no leakage.\n",
@@ -2887,8 +2983,9 @@ def write_backtest_docs(  # noqa: PLR0913, PLR0917
             + f"{LOOKUP_LATE_RATE_THRESHOLD:.0%}"
             + ", apply fixed expedite.\n",
             "4. **model_flagging_fixed**: Flag by model, apply fixed expedite (no optimization).\n",
-            "5. **full_system**: Flag by model, run MILP optimizer under weekly budget to select best mix of actions.\n",
-            "6. **oracle**: Knows true labels - **upper bound, NOT DEPLOYABLE**.\n",
+            "5. **full_system**: Flag by model, run optimizer (CP-SAT) under weekly budget to select best mix of actions.\n",
+            "6. **optimizer_all_orders**: Run optimizer (CP-SAT) on ALL orders (no flag gate) under weekly budget.\n",
+            "7. **oracle**: Knows true labels - **upper bound, NOT DEPLOYABLE**.\n",
             "## Dominance Check Results\n",
         ]
     )
@@ -3035,7 +3132,7 @@ def write_backtest_docs(  # noqa: PLR0913, PLR0917
     lines.extend(
         [
             "## Key Caveats\n",
-            "1. **Assumptions are not validated**: Delay reductions, costs, and confidences are literature-based estimates.\n",
+            "1. **Assumptions are not validated**: Delay reductions, costs, and confidences are illustrative assumptions with no source.\n",
             "2. **Single action per order**: Full system optimizer selects at most one action per order (or none).\n",
             "3. **No capacity constraints**: Supplier/inventory capacity limits not modeled in backtest.\n",
             "4. **Perfect execution assumed**: Mitigation actions assumed to execute with estimated cost/delay reduction.\n",

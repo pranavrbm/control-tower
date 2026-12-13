@@ -1,6 +1,6 @@
 # Backtest Assumptions & Caveats
 
-Generated: 2026-12-13T08:58:19.018993+00:00
+Generated: 2026-12-13T13:30:37.442254+00:00
 
 ## Core Assumptions (from `optimizer/assumptions.py`)
 
@@ -59,7 +59,13 @@ Generated: 2026-12-13T08:58:19.018993+00:00
 
 ### Model Threshold
 
-- Uses optimal threshold from `models/metrics.json` (cost-minimizing on validation).
+- Uses optimal threshold from `models/metrics.json` (higher of cost-based and review-capacity thresholds).
+
+- Cost-based threshold (c_false / (c_false + c_miss)): **0.241**.
+
+- Review-capacity threshold (80th percentile of validation probabilities): **0.844**.
+
+- **Binding threshold: 0.844 (review-capacity)**, because it is higher than the cost-based threshold.
 
 - Current value: **0.844**.
 
@@ -87,9 +93,11 @@ Generated: 2026-12-13T08:58:19.018993+00:00
 
 4. **model_flagging_fixed**: Flag by model, apply fixed expedite (no optimization).
 
-5. **full_system**: Flag by model, run MILP optimizer under weekly budget to select best mix of actions.
+5. **full_system**: Flag by model, run optimizer (CP-SAT) under weekly budget to select best mix of actions.
 
-6. **oracle**: Knows true labels - **upper bound, NOT DEPLOYABLE**.
+6. **optimizer_all_orders**: Run optimizer (CP-SAT) on ALL orders (no flag gate) under weekly budget.
+
+7. **oracle**: Knows true labels - **upper bound, NOT DEPLOYABLE**.
 
 ## Dominance Check Results
 
@@ -154,7 +162,7 @@ Generated: 2026-12-13T08:58:19.018993+00:00
 
 ## Key Caveats
 
-1. **Assumptions are not validated**: Delay reductions, costs, and confidences are literature-based estimates.
+1. **Assumptions are not validated**: Delay reductions, costs, and confidences are illustrative assumptions with no source.
 
 2. **Single action per order**: Full system optimizer selects at most one action per order (or none).
 

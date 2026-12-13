@@ -14,7 +14,7 @@ Electronic component distributors (like Arrow Electronics) face constant supply 
 4. **Optimize** mitigation plans across budget, supplier capacity, and SLA penalties
 5. **Govern** critical decisions with human approval gates and full audit trails
 
-**This Control Tower solves all five** with a unified pipeline: ML risk scoring → Hybrid RAG root-cause synthesis → OR-Tools CP-SAT MILP optimization → LangGraph multi-agent workflow → FastAPI + Streamlit operator UI.
+**This Control Tower solves all five** with a unified pipeline: ML risk scoring → Hybrid RAG root-cause synthesis → OR-Tools CP-SAT optimizer → LangGraph multi-agent workflow → FastAPI + Streamlit operator UI.
 
 ---
 
@@ -77,7 +77,7 @@ flowchart TD
 |-------|------------|---------|--------|
 | **Risk Scoring** | XGBoost + SHAP | Predict late delivery probability; top-3 SHAP drivers | [BUILT] |
 | **Root-Cause Synthesis** | ChromaDB + BM25 (cross-encoder reranker: [PLANNED]) | Hybrid retrieval of disruption news; LLM synthesis | [BUILT] |
-| **Mitigation Planning** | OR-Tools CP-SAT (MILP) | Cost-optimal alternative sourcing under budget/capacity constraints | [BUILT] |
+| **Mitigation Planning** | OR-Tools CP-SAT optimizer | Cost-optimal alternative sourcing under budget/capacity constraints | [BUILT] |
 | **Agent Orchestration** | LangGraph (Monitor → Investigator → Planner → HITL → Executor) | Stateful, checkpointed, interruptible workflow | [BUILT] |
 | **Human-in-the-Loop** | LangGraph `interrupt` + FastAPI `/approve` | Approve / Reject / Request Changes with audit trail | [BUILT] |
 | **Observability** | Langfuse v4 + MLflow | Full trace spans, token counts, latency, experiment history | [BUILT] |
@@ -97,10 +97,10 @@ flowchart TD
 | **Always Expedite** (naive) | $5,354,186.81 | $46,059.44 | **$5,400,246.25** | 27,079 | 27,079 | 1.000 | 1.000 | -$142,088.09 | [-$162,635.31, -$119,331.94] |
 | **Lookup Flagging** (shipping mode) | $1,876,549.94 | $279,859.34 | **$2,156,409.27** | 9,511 | 9,511 | 0.539 | 0.121 | -$46,731.96 | [-$53,539.72, -$38,963.26] |
 | **Model Flag + Fixed Expedite** | $987,439.55 | $458,497.41 | **$1,445,936.95** | 5,025 | 5,025 | 0.318 | 0.024 | -$25,816.25 | [-$29,727.96, -$21,395.37] |
-| **Full System (MILP)** | **$6,700.00** | **$557,463.73** | **$564,163.73** | 5,025 | **134** | 0.318 | 0.024 | **+$166.23** | **[$9.95, $457.96]** |
+| **Full System (optimizer)** | **$6,700.00** | **$557,463.73** | **$564,163.73** | 5,025 | **134** | 0.318 | 0.024 | **+$166.23** | **[$9.95, $457.96]** |
 | **Oracle** (upper bound, NOT DEPLOYABLE) | $52,800.00 | $463,014.04 | $515,814.04 | 14,898 | 1,056 | 1.000 | 0.000 | +$1,556.45 | [$503.01, $3,431.59] |
 
-> **Headline Result**: The **Full System (OR-Tools CP-SAT MILP)** achieves a net benefit of **$166.23** vs. no action (95% CI: $9.95 to $457.96) at the base 10% penalty rate, beating all deployable baselines. It mitigates only 134 of 5,025 flagged orders, avoiding wasteful expedite spend.
+> **Headline Result**: The **Full System (OR-Tools CP-SAT optimizer)** achieves a net benefit of **$166.23** vs. no action (95% CI: $9.95 to $457.96) at the base 10% penalty rate, beating all deployable baselines. It mitigates only 134 of 5,025 flagged orders, avoiding wasteful expedite spend.
 
 **Break-even penalty rate** (where full_system first beats no_action):
 - At effectiveness=1.0, fixed-fee multiplier=1.0: **0.10** (10% of order value per day)
@@ -346,7 +346,7 @@ control-tower/
 ├── ml/                 # XGBoost training, inference, MLflow integration
 ├── rag/                # Hybrid RAG: ingest, retrieve (BM25 + Dense + Rerank)
 ├── mcp_servers/        # FastMCP tools: supplier search, cost estimation
-├── optimizer/          # OR-Tools CP-SAT MILP mitigation solver
+├── optimizer/          # OR-Tools CP-SAT mitigation optimizer
 ├── agents/             # LangGraph nodes, state, graph, HITL approval gate
 ├── sim/                # Disruption simulator, scenario generation
 ├── events/             # RabbitMQ + InMemory event bus, ControlTowerEvent
@@ -404,7 +404,7 @@ uv run pytest tests/test_scaffold.py tests/test_llm_and_schemas.py tests/test_op
 | **Order Data (DataCo)** | `DataCoSupplyChainDataset.csv` (Kaggle) | **Real retail orders used as a proxy** for electronic component shipments |
 | **Vendor Statistics (USAID SCMS)** | `SCMS_Delivery_History_Dataset.csv` | **Real pharmaceutical vendor statistics used only as a vendor-reliability proxy** (on-time rates, lead times, cost multipliers) |
 | **Disruption News** | `rag/ingest.py::generate_synthetic_news()` | **Hand-written simulated scenarios** (50 events, placeholder URLs `example.com`); no live news feed built |
-| **Costs, Penalties, Budgets, Stock Availability, Action Effects** | `optimizer/assumptions.py`, `optimizer/options.py` | **Assumptions, not observed facts** — literature-based estimates, not calibrated to real operations |
+| **Costs, Penalties, Budgets, Stock Availability, Action Effects** | `optimizer/assumptions.py`, `optimizer/options.py` | **Assumptions, not observed facts** — illustrative assumptions with no source, not calibrated to real operations |
 | **Executor Agent** | `agents/nodes.py::executor_node()` | **Simulated** — marks plan `EXECUTED`, writes summary; no real dispatch integration |
 | **Workflow State** | `agents/state.py`, in-memory `_workflows` dict | **In memory only** — not persisted to PostgreSQL (PostgreSQL schema exists but not wired for workflow persistence) |
 
