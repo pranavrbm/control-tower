@@ -449,12 +449,14 @@ async def trigger_simulation(request: SimTriggerRequest) -> SimTriggerResponse:
     """Trigger disruption simulation and optionally run workflows."""
     event_bus = _get_event_bus()
 
-    results = await run_simulation(
+    from sim.simulator import RunSimulationParams
+    params = RunSimulationParams(
         count=request.count,
         trigger_workflows=request.trigger_workflows,
         use_fake_llm=request.use_fake_llm,
         bus=event_bus,
     )
+    results = await run_simulation(params)
 
     workflows_triggered = sum(1 for r in results if r.get("workflow_triggered"))
 

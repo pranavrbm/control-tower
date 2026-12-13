@@ -7,7 +7,7 @@ Called by: MCP tool estimate_mitigation_cost, planner node, and eval/benchmark.p
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Final
+from typing import Any, Final
 
 import pandas as pd
 
@@ -37,35 +37,35 @@ _DELAY_STATS = load_expected_delay_by_mode()
 # Path to supplier data
 _SUPPLIERS_PARQUET_PATH: Final[str] = "data/processed/suppliers.parquet"
 
-# Cache for supplier data and pool late rate
-_supplier_cache: pd.DataFrame | None = None
-_pool_late_rate_cache: float | None = None
+# Cache for supplier data and pool late rate using module-level variables
+_SUPLIER_CACHE: pd.DataFrame | None = None
+_POOL_LATE_RATE_CACHE: float | None = None
 
 
 def _load_suppliers() -> pd.DataFrame:
     """Load supplier data with late_rate column (computed from on_time_rate)."""
-    global _supplier_cache
-    if _supplier_cache is None:
+    global _SUPLIER_CACHE
+    if _SUPLIER_CACHE is None:
         df = pd.read_parquet(_SUPPLIERS_PARQUET_PATH)
         # Compute late_rate = 1 - on_time_rate if not present
         if "late_rate" not in df.columns:
             df["late_rate"] = 1.0 - df["on_time_rate"]
-        _supplier_cache = df
-    return _supplier_cache
+        _SUPLIER_CACHE = df
+    return _SUPLIER_CACHE
 
 
 def _get_pool_late_rate() -> float:
     """Compute pool late rate from SCMS suppliers only (supplier_id starts with SUP-SCMS)."""
-    global _pool_late_rate_cache
-    if _pool_late_rate_cache is None:
+    global _POOL_LATE_RATE_CACHE
+    if _POOL_LATE_RATE_CACHE is None:
         df = _load_suppliers()
         scms_suppliers = df[df["supplier_id"].str.startswith("SUP-SCMS", na=False)]
         if len(scms_suppliers) > 0:
-            _pool_late_rate_cache = float(scms_suppliers["late_rate"].mean())
+            _POOL_LATE_RATE_CACHE = float(scms_suppliers["late_rate"].mean())
         else:
             # Fallback if no SCMS suppliers
-            _pool_late_rate_cache = float(df["late_rate"].mean())
-    return _pool_late_rate_cache
+            _POOL_LATE_RATE_CACHE = float(df["late_rate"].mean())
+    return _POOL_LATE_RATE_CACHE
 
 
 def _compute_alternate_supplier_delay_reduction(
@@ -126,7 +126,7 @@ class OrderContext:
 def build_mitigation_options(
     ctx: OrderContext,
     supplier_id: str | None = None,
-    supplier_lookup_fn = None,
+    supplier_lookup_fn: Any | None = None,
 ) -> list[MitigationOption]:
     """Build all mitigation options for an order using centralized assumptions.
 
@@ -255,12 +255,135 @@ def build_mitigation_options(
     return options
 
 
+# --- Helper functions for estimate_mitigation_cost ---
+
+
+def _get_expedite_details(ctx: OrderContext) -> dict[str, Any]:
+    """Get details for expedite shipping action."""
+    mode_hierarchy = ["Standard", "Express", "Overnight", "Standard Class", "Express Class", "First Class", "Second Class"]
+    try:
+        current_idx = mode_hierarchy.index(ctx.shipping_mode)
+        target_idx = min(current_idx + 1, len(mode_hierarchy) - 1)
+        target_mode = mode_hierarchy[target_idx]
+    except ValueError:
+        target_mode = "Express"
+
+    return {
+        "current_shipping_mode": ctx.shipping_mode,
+        "target_shipping_mode": target_mode,
+        "order_value_usd": ctx.order_value_usd,
+        "fixed_fee_usd": EXPEDITE_FIXED_FEE_USD,
+        "variable_rate": EXPEDITE_VARIABLE_RATE,
+    }
+
+
+def _get_alternate_supplier_details(
+    ctx: OrderContext,
+    supplier_id: str | None,
+    supplier_lookup_fn: Any | None,
+) -> dict[str, Any]:
+    """Get details for alternate supplier action."""
+    # Use supplier_lookup_fn if provided (for testing), otherwise load from parquet
+    if supplier_lookup_fn and supplier_id:
+        supplier = supplier_lookup_fn(supplier_id)
+    else:
+        suppliers_df = _load_suppliers()
+        if supplier_id:
+            supplier_row = suppliers_df[suppliers_df["supplier_id"] == supplier_id]
+            if supplier_row.empty:
+                raise ValueError(f"Supplier {supplier_id} not found")
+            supplier_row = supplier_row.iloc[0]
+            supplier = {
+                "supplier_id": str(supplier_row["supplier_id"]),
+                "supplier_name": str(supplier_row["supplier_name"]),
+                "region": str(supplier_row["region"]),
+                "category": str(supplier_row["category"]),
+                "on_time_rate": float(supplier_row["on_time_rate"]),
+                "avg_lead_time_days": int(supplier_row["avg_lead_time_days"]),
+                "unit_cost_multiplier": float(supplier_row["unit_cost_multiplier"]),
+                "capacity_score": float(supplier_row["capacity_score"]),
+            }
+        else:
+            scms_suppliers = suppliers_df[suppliers_df["supplier_id"].str.startswith("SUP-SCMS", na=False)]
+            if scms_suppliers.empty:
+                scms_suppliers = suppliers_df
+            supplier_row = scms_suppliers.loc[scms_suppliers["on_time_rate"].idxmax()]
+            supplier = {
+                "supplier_id": str(supplier_row["supplier_id"]),
+                "supplier_name": str(supplier_row["supplier_name"]),
+                "region": str(supplier_row["region"]),
+                "category": str(supplier_row["category"]),
+                "on_time_rate": float(supplier_row["on_time_rate"]),
+                "avg_lead_time_days": int(supplier_row["avg_lead_time_days"]),
+                "unit_cost_multiplier": float(supplier_row["unit_cost_multiplier"]),
+                "capacity_score": float(supplier_row["capacity_score"]),
+            }
+
+    return {
+        "order_value_usd": ctx.order_value_usd,
+        "fixed_fee_usd": ALTERNATE_SUPPLIER_FIXED_FEE_USD,
+        "variable_rate": max(0.0, supplier["unit_cost_multiplier"] - 1.0),  # New formula
+        "supplier_id": supplier["supplier_id"],
+        "supplier_name": supplier["supplier_name"],
+        "supplier_region": supplier["region"],
+        "supplier_category": supplier["category"],
+        "supplier_on_time_rate": supplier["on_time_rate"],
+        "supplier_avg_lead_time_days": supplier["avg_lead_time_days"],
+        "supplier_cost_multiplier": supplier["unit_cost_multiplier"],
+    }
+
+
+def _get_alternate_route_details(ctx: OrderContext) -> dict[str, Any]:
+    """Get details for alternate route action."""
+    return {
+        "current_region": ctx.region,
+        "order_value_usd": ctx.order_value_usd,
+        "fixed_fee_usd": ALTERNATE_ROUTE_FIXED_FEE_USD,
+        "variable_rate": ALTERNATE_ROUTE_VARIABLE_RATE,
+    }
+
+
+def _get_inventory_reallocation_details(ctx: OrderContext) -> dict[str, Any]:
+    """Get details for inventory reallocation action."""
+    return {
+        "order_value_usd": ctx.order_value_usd,
+        "fixed_fee_usd": INVENTORY_REALLOCATION_FIXED_FEE_USD,
+        "variable_rate": INVENTORY_REALLOCATION_VARIABLE_RATE,
+    }
+
+
+def _build_mitigation_details(
+    ctx: OrderContext,
+    action_type: MitigationActionType,
+    supplier_id: str | None,
+    supplier_lookup_fn: Any | None,
+    base_delay_days: float,
+) -> dict[str, Any]:
+    """Build details dict for a mitigation action."""
+    if action_type == MitigationActionType.EXPEDITE_SHIPPING:
+        details = _get_expedite_details(ctx)
+    elif action_type == MitigationActionType.ALTERNATE_SUPPLIER:
+        details = _get_alternate_supplier_details(ctx, supplier_id, supplier_lookup_fn)
+    elif action_type == MitigationActionType.ALTERNATE_ROUTE:
+        details = _get_alternate_route_details(ctx)
+    elif action_type == MitigationActionType.INVENTORY_REALLOCATION:
+        details = _get_inventory_reallocation_details(ctx)
+    else:
+        details = {"order_value_usd": ctx.order_value_usd}
+
+    # Add common fields
+    details["shipping_mode"] = ctx.shipping_mode
+    details["region"] = ctx.region
+    details["expected_delay_days_if_late"] = round(base_delay_days, 1)
+    return details
+
+
 def estimate_mitigation_cost(
     ctx: OrderContext,
     action_type: MitigationActionType,
     supplier_id: str | None = None,
-    supplier_lookup_fn = None,
-) -> dict[str, float | str]:
+    supplier_lookup_fn: Any | None = None,
+) -> dict[str, Any]:
     """Estimate cost, delay reduction, and confidence for a specific mitigation action.
 
     This is the single source of truth for cost estimation, used by the MCP tool.
@@ -282,96 +405,7 @@ def estimate_mitigation_cost(
     base_delay_days = get_expected_delay_days_if_late(ctx.shipping_mode, _DELAY_STATS)
 
     # Build details dict matching MCP tool expectations (backward compatible)
-    if action_type == MitigationActionType.EXPEDITE_SHIPPING:
-        # Determine target mode for details
-        mode_hierarchy = ["Standard", "Express", "Overnight", "Standard Class", "Express Class", "First Class", "Second Class"]
-        try:
-            current_idx = mode_hierarchy.index(ctx.shipping_mode)
-            target_idx = min(current_idx + 1, len(mode_hierarchy) - 1)
-            target_mode = mode_hierarchy[target_idx]
-        except ValueError:
-            target_mode = "Express"
-
-        details = {
-            "current_shipping_mode": ctx.shipping_mode,
-            "target_shipping_mode": target_mode,
-            "order_value_usd": ctx.order_value_usd,
-            "fixed_fee_usd": EXPEDITE_FIXED_FEE_USD,
-            "variable_rate": EXPEDITE_VARIABLE_RATE,
-        }
-
-    elif action_type == MitigationActionType.ALTERNATE_SUPPLIER:
-        # Use supplier_lookup_fn if provided (for testing), otherwise load from parquet
-        if supplier_lookup_fn and supplier_id:
-            supplier = supplier_lookup_fn(supplier_id)
-        else:
-            suppliers_df = _load_suppliers()
-            if supplier_id:
-                supplier_row = suppliers_df[suppliers_df["supplier_id"] == supplier_id]
-                if supplier_row.empty:
-                    raise ValueError(f"Supplier {supplier_id} not found")
-                supplier_row = supplier_row.iloc[0]
-                supplier = {
-                    "supplier_id": str(supplier_row["supplier_id"]),
-                    "supplier_name": str(supplier_row["supplier_name"]),
-                    "region": str(supplier_row["region"]),
-                    "category": str(supplier_row["category"]),
-                    "on_time_rate": float(supplier_row["on_time_rate"]),
-                    "avg_lead_time_days": int(supplier_row["avg_lead_time_days"]),
-                    "unit_cost_multiplier": float(supplier_row["unit_cost_multiplier"]),
-                    "capacity_score": float(supplier_row["capacity_score"]),
-                }
-            else:
-                scms_suppliers = suppliers_df[suppliers_df["supplier_id"].str.startswith("SUP-SCMS", na=False)]
-                if scms_suppliers.empty:
-                    scms_suppliers = suppliers_df
-                supplier_row = scms_suppliers.loc[scms_suppliers["on_time_rate"].idxmax()]
-                supplier = {
-                    "supplier_id": str(supplier_row["supplier_id"]),
-                    "supplier_name": str(supplier_row["supplier_name"]),
-                    "region": str(supplier_row["region"]),
-                    "category": str(supplier_row["category"]),
-                    "on_time_rate": float(supplier_row["on_time_rate"]),
-                    "avg_lead_time_days": int(supplier_row["avg_lead_time_days"]),
-                    "unit_cost_multiplier": float(supplier_row["unit_cost_multiplier"]),
-                    "capacity_score": float(supplier_row["capacity_score"]),
-                }
-
-        details = {
-            "order_value_usd": ctx.order_value_usd,
-            "fixed_fee_usd": ALTERNATE_SUPPLIER_FIXED_FEE_USD,
-            "variable_rate": max(0.0, supplier["unit_cost_multiplier"] - 1.0),  # New formula
-            "supplier_id": supplier["supplier_id"],
-            "supplier_name": supplier["supplier_name"],
-            "supplier_region": supplier["region"],
-            "supplier_category": supplier["category"],
-            "supplier_on_time_rate": supplier["on_time_rate"],
-            "supplier_avg_lead_time_days": supplier["avg_lead_time_days"],
-            "supplier_cost_multiplier": supplier["unit_cost_multiplier"],
-        }
-
-    elif action_type == MitigationActionType.ALTERNATE_ROUTE:
-        details = {
-            "current_region": ctx.region,
-            "order_value_usd": ctx.order_value_usd,
-            "fixed_fee_usd": ALTERNATE_ROUTE_FIXED_FEE_USD,
-            "variable_rate": ALTERNATE_ROUTE_VARIABLE_RATE,
-        }
-
-    elif action_type == MitigationActionType.INVENTORY_REALLOCATION:
-        details = {
-            "order_value_usd": ctx.order_value_usd,
-            "fixed_fee_usd": INVENTORY_REALLOCATION_FIXED_FEE_USD,
-            "variable_rate": INVENTORY_REALLOCATION_VARIABLE_RATE,
-        }
-
-    else:
-        details = {"order_value_usd": ctx.order_value_usd}
-
-    # Add common fields
-    details["shipping_mode"] = ctx.shipping_mode
-    details["region"] = ctx.region
-    details["expected_delay_days_if_late"] = round(base_delay_days, 1)
+    details = _build_mitigation_details(ctx, action_type, supplier_id, supplier_lookup_fn, base_delay_days)
 
     return {
         "cost_delta_usd": option.estimated_cost_usd,

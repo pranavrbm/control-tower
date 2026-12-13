@@ -177,7 +177,6 @@ module = [
     "chromadb",
     "sentence_transformers",
     "torch",
-    "langchain",
     "langgraph",
     "mcp",
     "langfuse",

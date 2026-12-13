@@ -12,6 +12,7 @@ import json
 import logging
 import sys
 import warnings
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
@@ -87,6 +88,48 @@ DEFAULT_THRESHOLD: Final[float] = 0.35
 
 # Model version - increment when model format changes
 MODEL_VERSION: Final[str] = "2.0.0"
+
+
+@dataclass(frozen=True)
+class CalibrationPlotParams:
+    """Parameters for generating calibration plot."""
+    calibrated_model: Any
+    X_val: np.ndarray
+    y_val: np.ndarray
+    X_test: np.ndarray
+    y_test: np.ndarray
+    output_path: Path
+
+
+@dataclass(frozen=True)
+class SaveArtifactsParams:
+    """Parameters for saving model artifacts."""
+    preprocessor: ColumnTransformer
+    xgboost_model: xgb.Booster
+    calibrated_model: Any
+    iso_forest: IsolationForest
+    optimal_threshold: float
+    val_calibration_metrics: dict[str, float]
+    test_calibration_metrics: dict[str, float]
+    val_metrics_at_thresh: dict[str, float]
+    test_metrics_at_thresh: dict[str, float]
+    cost_curve_data: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class LogToMLflowParams:
+    """Parameters for logging to MLflow."""
+    params: dict[str, Any]
+    val_calibration_metrics: dict[str, float]
+    test_calibration_metrics: dict[str, float]
+    val_metrics_at_thresh: dict[str, float]
+    test_metrics_at_thresh: dict[str, float]
+    cost_curve_data: dict[str, Any]
+    preprocessor: ColumnTransformer
+    xgboost_model: xgb.Booster
+    calibrated_model: Any
+    iso_forest: IsolationForest
+    feature_names: list[str]
 
 
 def detect_gpu() -> bool:
@@ -344,7 +387,7 @@ def calibrate_probabilities(
     log.info("Uncalibrated Test - Brier: %.4f, LogLoss: %.4f", test_brier_uncal, test_logloss_uncal)
 
     # Try isotonic regression first using IsotonicRegression directly
-    calibrated_model = None
+    calibrated_model: Any = None
     calibration_method = "isotonic"
 
     try:
@@ -410,32 +453,20 @@ def calibrate_probabilities(
     return calibrated_model, val_calibration_metrics, test_calibration_metrics
 
 
-def generate_calibration_plot(
-    calibrated_model: Any,
-    X_val: np.ndarray,  # noqa: N803
-    y_val: np.ndarray,
-    X_test: np.ndarray,  # noqa: N803
-    y_test: np.ndarray,
-    output_path: Path,
-) -> None:
-    """Generate and save reliability diagram (calibration plot).
-
-    Args:
-        calibrated_model: Calibrated model with predict_proba method.
-        X_val: Validation features.
-        y_val: Validation labels.
-        X_test: Test features.
-        y_test: Test labels.
-        output_path: Path to save the plot.
-    """
+def generate_calibration_plot(params: CalibrationPlotParams) -> None:
+    """Generate and save reliability diagram (calibration plot)."""
     try:
         # Get probabilities
-        val_proba = calibrated_model.predict_proba(X_val)[:, 1]
-        test_proba = calibrated_model.predict_proba(X_test)[:, 1]
+        val_proba = params.calibrated_model.predict_proba(params.X_val)[:, 1]
+        test_proba = params.calibrated_model.predict_proba(params.X_test)[:, 1]
 
         # Compute calibration curves
-        val_fraction_pos, val_mean_pred = calibration_curve(y_val, val_proba, n_bins=10, strategy="uniform")
-        test_fraction_pos, test_mean_pred = calibration_curve(y_test, test_proba, n_bins=10, strategy="uniform")
+        val_fraction_pos, val_mean_pred = calibration_curve(
+            params.y_val, val_proba, n_bins=10, strategy="uniform"
+        )
+        test_fraction_pos, test_mean_pred = calibration_curve(
+            params.y_test, test_proba, n_bins=10, strategy="uniform"
+        )
 
         # Create plot
         fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
@@ -459,15 +490,15 @@ def generate_calibration_plot(
         ax2.grid(True, alpha=0.3)
 
         plt.tight_layout()
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        plt.savefig(output_path, dpi=150, bbox_inches="tight")
+        params.output_path.parent.mkdir(parents=True, exist_ok=True)
+        plt.savefig(params.output_path, dpi=150, bbox_inches="tight")
         plt.close()
 
-        log.info("Saved calibration plot to %s", output_path)
+        log.info("Saved calibration plot to %s", params.output_path)
     except Exception as e:
         log.warning("Failed to generate calibration plot: %s", e)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_text(f"Calibration plot generation failed: {e}")
+        params.output_path.parent.mkdir(parents=True, exist_ok=True)
+        params.output_path.write_text(f"Calibration plot generation failed: {e}")
 
 
 def select_optimal_threshold(
@@ -672,18 +703,7 @@ def get_feature_names_after_preprocessing(preprocessor: ColumnTransformer) -> li
     return list(feature_names)
 
 
-def save_artifacts(
-    preprocessor: ColumnTransformer,
-    xgboost_model: xgb.Booster,
-    calibrated_model: Any,
-    iso_forest: IsolationForest,
-    optimal_threshold: float,
-    val_calibration_metrics: dict[str, float],
-    test_calibration_metrics: dict[str, float],
-    val_metrics_at_thresh: dict[str, float],
-    test_metrics_at_thresh: dict[str, float],
-    cost_curve_data: dict[str, Any],
-) -> None:
+def save_artifacts(params: SaveArtifactsParams) -> None:
     """Save model artifacts and metrics to disk.
 
     Args:
@@ -700,10 +720,10 @@ def save_artifacts(
     """
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
 
-    joblib.dump(preprocessor, PREPROCESSOR_PATH)
-    xgboost_model.save_model(str(XGBOOST_MODEL_PATH))
-    joblib.dump(calibrated_model, XGBOOST_CALIBRATED_PATH)
-    joblib.dump(iso_forest, ISOLATION_FOREST_PATH)
+    joblib.dump(params.preprocessor, PREPROCESSOR_PATH)
+    params.xgboost_model.save_model(str(XGBOOST_MODEL_PATH))
+    joblib.dump(params.calibrated_model, XGBOOST_CALIBRATED_PATH)
+    joblib.dump(params.iso_forest, ISOLATION_FOREST_PATH)
 
     log.info("Saved preprocessor to %s", PREPROCESSOR_PATH)
     log.info("Saved XGBoost model to %s", XGBOOST_MODEL_PATH)
@@ -713,87 +733,61 @@ def save_artifacts(
     # Save metrics.json with threshold and version
     metrics_data = {
         "model_version": MODEL_VERSION,
-        "optimal_threshold": optimal_threshold,
+        "optimal_threshold": params.optimal_threshold,
         "c_miss": C_MISS,
         "c_false": C_FALSE,
-        "val_calibration": val_calibration_metrics,
-        "test_calibration": test_calibration_metrics,
-        "val_metrics_at_threshold": val_metrics_at_thresh,
-        "test_metrics_at_threshold": test_metrics_at_thresh,
-        "cost_curve": cost_curve_data,
+        "val_calibration": params.val_calibration_metrics,
+        "test_calibration": params.test_calibration_metrics,
+        "val_metrics_at_threshold": params.val_metrics_at_thresh,
+        "test_metrics_at_threshold": params.test_metrics_at_thresh,
+        "cost_curve": params.cost_curve_data,
     }
 
     METRICS_JSON_PATH.write_text(json.dumps(metrics_data, indent=2, default=str))
     log.info("Saved metrics to %s", METRICS_JSON_PATH)
 
 
-def log_to_mlflow(  # noqa: PLR0913, PLR0917
-    params: dict[str, Any],
-    val_calibration_metrics: dict[str, float],
-    test_calibration_metrics: dict[str, float],
-    val_metrics_at_thresh: dict[str, float],
-    test_metrics_at_thresh: dict[str, float],
-    cost_curve_data: dict[str, Any],
-    preprocessor: ColumnTransformer,
-    xgboost_model: xgb.Booster,
-    calibrated_model: Any,
-    iso_forest: IsolationForest,
-    feature_names: list[str],
-) -> None:
-    """Log parameters, metrics, and models to MLflow.
-
-    Args:
-        params: Training parameters.
-        val_calibration_metrics: Validation calibration metrics.
-        test_calibration_metrics: Test calibration metrics.
-        val_metrics_at_thresh: Validation metrics at optimal threshold.
-        test_metrics_at_thresh: Test metrics at optimal threshold.
-        cost_curve_data: Cost curve data.
-        preprocessor: Fitted preprocessor.
-        xgboost_model: Trained XGBoost model.
-        calibrated_model: Calibrated model.
-        iso_forest: Trained IsolationForest model.
-        feature_names: Feature names after preprocessing.
-    """
+def log_to_mlflow(params: LogToMLflowParams) -> None:
+    """Log parameters, metrics, and models to MLflow."""
     try:
         mlflow.set_experiment(MLFLOW_EXPERIMENT_NAME)
 
         with mlflow.start_run() as run:
             # Log parameters
-            mlflow.log_params(params)
+            mlflow.log_params(params.params)
             mlflow.log_param("model_version", MODEL_VERSION)
             mlflow.log_param("c_miss", C_MISS)
             mlflow.log_param("c_false", C_FALSE)
-            mlflow.log_param("optimal_threshold", cost_curve_data["optimal_threshold"])
+            mlflow.log_param("optimal_threshold", params.cost_curve_data["optimal_threshold"])
 
             # Log calibration metrics
-            mlflow.log_metrics(val_calibration_metrics)
-            mlflow.log_metrics(test_calibration_metrics)
+            mlflow.log_metrics(params.val_calibration_metrics)
+            mlflow.log_metrics(params.test_calibration_metrics)
 
             # Log metrics at optimal threshold
-            mlflow.log_metrics(val_metrics_at_thresh)
-            mlflow.log_metrics(test_metrics_at_thresh)
+            mlflow.log_metrics(params.val_metrics_at_thresh)
+            mlflow.log_metrics(params.test_metrics_at_thresh)
 
             # Log cost curve as JSON artifact
             cost_curve_path = Path("cost_curve.json")
-            cost_curve_path.write_text(json.dumps(cost_curve_data, indent=2, default=str))
+            cost_curve_path.write_text(json.dumps(params.cost_curve_data, indent=2, default=str))
             mlflow.log_artifact(str(cost_curve_path))
 
             # Log preprocessor
-            mlflow.sklearn.log_model(preprocessor, "preprocessor")
+            mlflow.sklearn.log_model(params.preprocessor, "preprocessor")
 
             # Log XGBoost model
-            mlflow.xgboost.log_model(xgboost_model, "xgboost_model")
+            mlflow.xgboost.log_model(params.xgboost_model, "xgboost_model")
 
             # Log calibrated model
-            mlflow.sklearn.log_model(calibrated_model, "xgboost_calibrated")
+            mlflow.sklearn.log_model(params.calibrated_model, "xgboost_calibrated")
 
             # Log IsolationForest
-            mlflow.sklearn.log_model(iso_forest, "isolation_forest")
+            mlflow.sklearn.log_model(params.iso_forest, "isolation_forest")
 
             # Log feature names as artifact
             feature_names_path = Path("feature_names.json")
-            feature_names_path.write_text(json.dumps(feature_names))
+            feature_names_path.write_text(json.dumps(params.feature_names))
             mlflow.log_artifact(str(feature_names_path))
 
             # Log SHAP summary plot
@@ -840,7 +834,14 @@ def train_pipeline() -> dict[str, Any]:
     )
 
     # Generate calibration plot
-    generate_calibration_plot(calibrated_model, X_val, y_val, X_test, y_test, CALIBRATION_PLOT_PATH)
+    generate_calibration_plot(CalibrationPlotParams(
+        calibrated_model=calibrated_model,
+        X_val=X_val,
+        y_val=y_val,
+        X_test=X_test,
+        y_test=y_test,
+        output_path=CALIBRATION_PLOT_PATH,
+    ))
 
     # Select optimal threshold on validation split
     optimal_threshold, cost_curve_data = select_optimal_threshold(calibrated_model, X_val, y_val)
@@ -859,18 +860,18 @@ def train_pipeline() -> dict[str, Any]:
     generate_shap_summary(xgboost_model, X_train, feature_names, SHAP_SUMMARY_PATH)
 
     # Save artifacts
-    save_artifacts(
-        preprocessor,
-        xgboost_model,
-        calibrated_model,
-        iso_forest,
-        optimal_threshold,
-        val_calibration_metrics,
-        test_calibration_metrics,
-        val_metrics_at_thresh,
-        test_metrics_at_thresh,
-        cost_curve_data,
-    )
+    save_artifacts(SaveArtifactsParams(
+        preprocessor=preprocessor,
+        xgboost_model=xgboost_model,
+        calibrated_model=calibrated_model,
+        iso_forest=iso_forest,
+        optimal_threshold=optimal_threshold,
+        val_calibration_metrics=val_calibration_metrics,
+        test_calibration_metrics=test_calibration_metrics,
+        val_metrics_at_thresh=val_metrics_at_thresh,
+        test_metrics_at_thresh=test_metrics_at_thresh,
+        cost_curve_data=cost_curve_data,
+    ))
 
     # Prepare params for MLflow
     params = {
@@ -893,19 +894,19 @@ def train_pipeline() -> dict[str, Any]:
     }
 
     # Log to MLflow
-    log_to_mlflow(
-        params,
-        val_calibration_metrics,
-        test_calibration_metrics,
-        val_metrics_at_thresh,
-        test_metrics_at_thresh,
-        cost_curve_data,
-        preprocessor,
-        xgboost_model,
-        calibrated_model,
-        iso_forest,
-        feature_names,
-    )
+    log_to_mlflow(LogToMLflowParams(
+        params=params,
+        val_calibration_metrics=val_calibration_metrics,
+        test_calibration_metrics=test_calibration_metrics,
+        val_metrics_at_thresh=val_metrics_at_thresh,
+        test_metrics_at_thresh=test_metrics_at_thresh,
+        cost_curve_data=cost_curve_data,
+        preprocessor=preprocessor,
+        xgboost_model=xgboost_model,
+        calibrated_model=calibrated_model,
+        iso_forest=iso_forest,
+        feature_names=feature_names,
+    ))
 
     log.info("Training pipeline completed successfully")
     return {

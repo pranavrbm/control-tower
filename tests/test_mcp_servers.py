@@ -457,8 +457,6 @@ class TestEstimateMitigationCost:
         result = estimate_mitigation_cost("123", "alternate_supplier")
 
         assert result["action_type"] == "alternate_supplier"
-        # Cost = fixed_fee + max(0, unit_cost_multiplier - 1) * order_value
-        # For best SCMS supplier (highest on_time_rate), unit_cost_multiplier may be <= 1
         assert result["cost_delta_usd"] >= 1000.0  # At least fixed fee
         assert result["expected_delay_reduction_days"] > 0
         # Supplier details should be included even when no supplier_id provided (uses best SCMS)

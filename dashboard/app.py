@@ -40,14 +40,14 @@ def compute_value_at_risk(workflow: dict[str, Any]) -> float:
     Returns:
         Value at Risk in USD.
     """
-    risk_prob = workflow.get("risk_probability", 0.0)
+    risk_prob = float(workflow.get("risk_probability", 0.0))
     # Order value may be in the workflow summary or need to be fetched from detail
     order_value = workflow.get("order_value_usd")
     if order_value is None:
         # Try to get from nested detail if available
         detail = workflow.get("detail", {})
         order_details = detail.get("order_details", {})
-        order_value = order_details.get("sales", 0.0)
+        order_value = float(order_details.get("sales", 0.0))
 
     return risk_prob * (order_value or 0.0)
 

@@ -7,6 +7,7 @@ Objectives must agree within the scaling tolerance (COST_SCALE=100, DELAY_SCALE=
 from __future__ import annotations
 
 import random
+import re
 from datetime import UTC, datetime, timedelta
 from itertools import product
 from typing import Final
@@ -17,6 +18,10 @@ from optimizer.mitigation_solver import (
     DELAY_SCALE,
     OptimizationConstraints,
     OrderMitigationProblem,
+    _cents_to_usd,
+    _days_to_hundredths,
+    _hundredths_to_days,
+    _usd_to_cents,
     solve_mitigation_plan,
 )
 from schemas import MitigationActionType, MitigationOption
@@ -52,6 +57,77 @@ def _make_option(
     )
 
 
+# --- Helper functions for _brute_force_solve ---
+
+
+def _generate_order_choices(problems: list[OrderMitigationProblem], constraints: OptimizationConstraints) -> list[list[int]]:
+    """Generate possible choices for each order (option indices or -1 for no action)."""
+    order_choices = []
+    for problem in problems:
+        n_opts = len(problem.candidate_options)
+        choices = list(range(n_opts))
+        if not constraints.require_action_per_order:
+            choices.append(-1)  # -1 means no action
+        order_choices.append(choices)
+    return order_choices
+
+
+def _compute_no_action_penalty(problem: OrderMitigationProblem) -> float:
+    """Compute penalty for taking no action on an order."""
+    return problem.late_probability * problem.base_delay_days * problem.sla_penalty_per_day_usd
+
+
+def _compute_action_cost_and_penalty(
+    problem: OrderMitigationProblem,
+    option: MitigationOption,
+) -> tuple[float, float, float]:
+    """Compute mitigation cost, penalty, and delay reduction for an action."""
+    total_mitigation_cost = option.estimated_cost_usd
+    residual_delay = max(0.0, problem.base_delay_days - option.estimated_delay_reduction_days)
+    penalty = problem.late_probability * residual_delay * problem.sla_penalty_per_day_usd
+    total_delay_reduction = option.estimated_delay_reduction_days
+    return total_mitigation_cost, penalty, total_delay_reduction
+
+
+def _extract_supplier_id(option: MitigationOption) -> str | None:
+    """Extract supplier ID from alternate supplier option description."""
+    if option.action_type != MitigationActionType.ALTERNATE_SUPPLIER:
+        return None
+    match = re.search(r"\bsupplier\s+([A-Z0-9\-_]+)", option.description, re.IGNORECASE)
+    if match:
+        return match.group(1).upper()
+    return None
+
+
+def _check_constraints(
+    total_mitigation_cost: float,
+    total_delay_reduction: float,
+    supplier_usage: dict[str, float],
+    constraints: OptimizationConstraints,
+) -> bool:
+    """Check if a combination satisfies all constraints."""
+    if total_mitigation_cost > constraints.max_budget_usd + 1e-9:
+        return False
+    for supplier_id, used_qty in supplier_usage.items():
+        if used_qty > constraints.supplier_capacities.get(supplier_id, 0) + 1e-9:
+            return False
+    return not total_delay_reduction < constraints.min_delay_reduction_days - 1e-09
+
+
+def _build_infeasible_result(problems: list[OrderMitigationProblem]) -> tuple[dict[str, MitigationOption], list[str], float, float, float]:
+    """Build result for infeasible problem."""
+    total_penalty = sum(
+        p.late_probability * p.base_delay_days * p.sla_penalty_per_day_usd for p in problems
+    )
+    return (
+        {},
+        [p.order_id for p in problems],
+        0.0,
+        total_penalty,
+        0.0,
+    )
+
+
 def _brute_force_solve(
     problems: list[OrderMitigationProblem],
     constraints: OptimizationConstraints,
@@ -61,75 +137,38 @@ def _brute_force_solve(
     Returns:
         (selected_options, unmitigated_order_ids, total_mitigation_cost, total_expected_penalty, total_delay_reduction)
     """
-    n_orders = len(problems)
     best_objective = float("inf")
     best_selection = None
 
     # For each order, generate option indices: 0..len(options)-1 for actions, -1 for no-action
-    order_choices = []
-    for problem in problems:
-        n_opts = len(problem.candidate_options)
-        choices = list(range(n_opts))
-        if not constraints.require_action_per_order:
-            choices.append(-1)  # -1 means no action
-        order_choices.append(choices)
+    order_choices = _generate_order_choices(problems, constraints)
 
     # Enumerate all combinations
     for combo in product(*order_choices):
-        # Check budget constraint
         total_mitigation_cost = 0.0
         total_expected_penalty = 0.0
         total_delay_reduction = 0.0
         supplier_usage: dict[str, float] = {}
-        valid = True
 
         for order_idx, choice in enumerate(combo):
             problem = problems[order_idx]
             if choice == -1:
                 # No action
-                penalty = (
-                    problem.late_probability
-                    * problem.base_delay_days
-                    * problem.sla_penalty_per_day_usd
-                )
-                total_expected_penalty += penalty
+                total_expected_penalty += _compute_no_action_penalty(problem)
             else:
                 option = problem.candidate_options[choice]
-                total_mitigation_cost += option.estimated_cost_usd
-                residual_delay = max(0.0, problem.base_delay_days - option.estimated_delay_reduction_days)
-                penalty = (
-                    problem.late_probability
-                    * residual_delay
-                    * problem.sla_penalty_per_day_usd
-                )
+                cost, penalty, delay_reduction = _compute_action_cost_and_penalty(problem, option)
+                total_mitigation_cost += cost
                 total_expected_penalty += penalty
-                total_delay_reduction += option.estimated_delay_reduction_days
+                total_delay_reduction += delay_reduction
 
                 # Check supplier capacity
-                # Extract supplier_id from description
-                if option.action_type == MitigationActionType.ALTERNATE_SUPPLIER:
-                    import re
-                    match = re.search(r"\bsupplier\s+([A-Z0-9\-_]+)", option.description, re.IGNORECASE)
-                    if match:
-                        supplier_id = match.group(1).upper()
-                        if supplier_id in constraints.supplier_capacities:
-                            supplier_usage[supplier_id] = supplier_usage.get(supplier_id, 0) + problem.quantity
+                supplier_id = _extract_supplier_id(option)
+                if supplier_id and supplier_id in constraints.supplier_capacities:
+                    supplier_usage[supplier_id] = supplier_usage.get(supplier_id, 0) + problem.quantity
 
-        # Check budget
-        if total_mitigation_cost > constraints.max_budget_usd + 1e-9:
-            valid = False
-
-        # Check supplier capacities
-        for supplier_id, used_qty in supplier_usage.items():
-            if used_qty > constraints.supplier_capacities.get(supplier_id, 0) + 1e-9:
-                valid = False
-                break
-
-        # Check min delay reduction
-        if total_delay_reduction < constraints.min_delay_reduction_days - 1e-9:
-            valid = False
-
-        if not valid:
+        # Check constraints
+        if not _check_constraints(total_mitigation_cost, total_delay_reduction, supplier_usage, constraints):
             continue
 
         objective = total_mitigation_cost + total_expected_penalty
@@ -140,16 +179,7 @@ def _brute_force_solve(
     # Build result from best selection
     if best_selection is None:
         # Infeasible
-        total_penalty = sum(
-            p.late_probability * p.base_delay_days * p.sla_penalty_per_day_usd for p in problems
-        )
-        return (
-            {},
-            [p.order_id for p in problems],
-            0.0,
-            total_penalty,
-            0.0,
-        )
+        return _build_infeasible_result(problems)
 
     selected_options: dict[str, MitigationOption] = {}
     unmitigated_order_ids: list[str] = []
@@ -204,7 +234,7 @@ def _generate_random_problem(rng: random.Random, used_ids: set[str]) -> OrderMit
     n_options = rng.randint(1, 3)
     candidate_options = []
     action_types = list(MitigationActionType)
-    for i in range(n_options):
+    for _i in range(n_options):
         action_type = rng.choice(action_types)
         cost = rng.uniform(100.0, 10000.0)
         delay_reduction = rng.uniform(0.5, min(8.0, base_delay_days))
@@ -231,7 +261,6 @@ def _generate_random_constraints(rng: random.Random, problems: list[OrderMitigat
     for problem in problems:
         for opt in problem.candidate_options:
             if opt.action_type == MitigationActionType.ALTERNATE_SUPPLIER:
-                import re
                 match = re.search(r"\bsupplier\s+([A-Z0-9\-_]+)", opt.description, re.IGNORECASE)
                 if match:
                     supplier_id = match.group(1).upper()
@@ -259,7 +288,6 @@ def test_brute_force_vs_cp_sat_random_instances():
     rng = random.Random(42)  # Fixed seed for reproducibility
     n_instances = 50
     max_orders = 6
-    max_options_per_order = 3
 
     for instance_idx in range(n_instances):
         n_orders = rng.randint(1, max_orders)
@@ -359,14 +387,6 @@ def test_scaling_constants_documented():
     # These constants should be accessible and have the expected values
     assert COST_SCALE == 100
     assert DELAY_SCALE == 100
-
-    # Verify the scaling functions use these constants
-    from optimizer.mitigation_solver import (
-        _cents_to_usd,
-        _days_to_hundredths,
-        _hundredths_to_days,
-        _usd_to_cents,
-    )
 
     # Test round-trip
     usd = 1234.56

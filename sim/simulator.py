@@ -9,6 +9,7 @@ import argparse
 import asyncio
 import logging
 import random
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -166,10 +167,11 @@ def _load_test_order_indices(seed: int = 42, max_orders: int = 100) -> list[str]
         rng = random.Random(seed)
         sampled_count = min(max_orders, len(all_indices))
         sampled_indices = rng.sample(all_indices, k=sampled_count)
-        return sampled_indices
     except Exception as e:
         log.warning("Failed to load order indices from parquet: %s", e)
         return []
+    else:
+        return sampled_indices
 
 
 def _load_orders_from_parquet(seed: int = 42, max_orders: int = 20) -> list[dict[str, Any]] | None:
@@ -435,33 +437,36 @@ class OrderDisruptionSimulator:
         return results
 
 
+@dataclass(frozen=True)
+class RunSimulationParams:
+    """Parameters for run_simulation convenience function."""
+    count: int = 5
+    trigger_workflows: bool = False
+    use_fake_llm: bool = True
+    bus: InMemoryEventBus | None = None
+    force_synthetic: bool = False
+    seed: int = 42
+
+
 async def run_simulation(
-    count: int = 5,
-    trigger_workflows: bool = False,
-    use_fake_llm: bool = True,
-    bus: InMemoryEventBus | None = None,
-    force_synthetic: bool = False,
-    seed: int = 42,
+    params: RunSimulationParams = RunSimulationParams(),
 ) -> list[dict[str, Any]]:
     """Convenience function to run simulation with default simulator.
 
     Args:
-        count: Number of events to generate.
-        trigger_workflows: If True, run workflow for each disrupted order.
-        use_fake_llm: Whether to use FakeLLM for workflows.
-        bus: Optional event bus override.
-        force_synthetic: If True, use synthetic orders for deterministic testing.
-        seed: Random seed for deterministic generation.
+        params: Simulation parameters.
 
     Returns:
         List of result dictionaries.
     """
-    simulator = OrderDisruptionSimulator(bus=bus, force_synthetic=force_synthetic, seed=seed)
+    simulator = OrderDisruptionSimulator(
+        bus=params.bus, force_synthetic=params.force_synthetic, seed=params.seed
+    )
     return await simulator.run_simulation(
-        count=count,
-        trigger_workflows=trigger_workflows,
-        use_fake_llm=use_fake_llm,
-        bus=bus,
+        count=params.count,
+        trigger_workflows=params.trigger_workflows,
+        use_fake_llm=params.use_fake_llm,
+        bus=params.bus,
     )
 
 

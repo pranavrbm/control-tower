@@ -391,9 +391,9 @@ def _apply_mitigation_to_order(
     )
 
     estimate = estimate_mitigation_cost(ctx, action_type)
-    cost_usd = estimate["cost_delta_usd"]
-    base_delay_reduction = estimate["expected_delay_reduction_days"]
-    confidence = estimate["confidence"]
+    cost_usd = float(estimate["cost_delta_usd"])
+    base_delay_reduction = float(estimate["expected_delay_reduction_days"])
+    confidence = float(estimate["confidence"])
 
     # Scale by confidence and effectiveness multiplier
     realized_reduction = base_delay_reduction * confidence * effectiveness_multiplier
@@ -904,28 +904,28 @@ def bootstrap_net_benefit_ci(
     Returns:
         Tuple of (mean_net_benefit, ci_lower, ci_upper).
     """
-    costs_a = []
-    costs_b = []
+    costs_a_list: list[float] = []
+    costs_b_list: list[float] = []
     for batch in batch_results:
-        costs_a.append(batch.policy_results[policy_a].net_total_cost_usd)
-        costs_b.append(batch.policy_results[policy_b].net_total_cost_usd)
+        costs_a_list.append(batch.policy_results[policy_a].net_total_cost_usd)
+        costs_b_list.append(batch.policy_results[policy_b].net_total_cost_usd)
 
-    costs_a = np.array(costs_a)
-    costs_b = np.array(costs_b)
+    costs_a = np.array(costs_a_list)
+    costs_b = np.array(costs_b_list)
     n_batches = len(costs_a)
 
     if n_batches < MIN_BATCHES_FOR_BOOTSTRAP:
         mean_benefit = float(np.mean(costs_b - costs_a))
         return mean_benefit, mean_benefit, mean_benefit
 
-    benefits = []
+    benefits_list: list[float] = []
     rng = np.random.default_rng(42)
     for _ in range(n_iterations):
         indices = rng.integers(0, n_batches, n_batches)
         benefit = float(np.mean(costs_b[indices] - costs_a[indices]))
-        benefits.append(benefit)
+        benefits_list.append(benefit)
 
-    benefits = np.array(benefits)
+    benefits = np.array(benefits_list)
     mean_benefit = float(np.mean(benefits))
     alpha = (1 - confidence) / 2
     ci_lower = float(np.percentile(benefits, alpha * 100))
@@ -1004,7 +1004,7 @@ def run_sensitivity_analysis(
 
     for penalty_rate in PENALTY_RATE_GRID:
         for effectiveness in EFFECTIVENESS_GRID:
-            policy_costs = {}
+            policy_costs: dict[str, float] = {}
 
             for policy in [
                 "no_action",
@@ -1039,7 +1039,7 @@ def run_sensitivity_analysis(
 
                 policy_costs[policy] = metrics.net_total_cost_usd
 
-            best_policy = min(policy_costs, key=policy_costs.get)
+            best_policy = min(policy_costs, key=lambda k: policy_costs[k])
             results.append(
                 SensitivityResult(
                     penalty_rate=penalty_rate,

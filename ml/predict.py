@@ -246,7 +246,7 @@ def get_threshold() -> float:
         The optimal threshold from metrics.json or fallback.
     """
     _load_models()
-    return _model_cache.get("_threshold", FALLBACK_THRESHOLD)
+    return float(_model_cache.get("_threshold", FALLBACK_THRESHOLD))
 
 
 def is_high_risk(order_id: int | str) -> tuple[bool, float]:
