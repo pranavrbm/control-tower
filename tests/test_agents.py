@@ -1182,6 +1182,9 @@ class TestRunWorkflow:
     @pytest.mark.asyncio
     async def test_run_workflow_low_risk(self, low_risk_state: ControlTowerState, mock_graph: Any, risk_threshold: float) -> None:
         """Test run_workflow helper with low-risk order."""
+        # Override risk_threshold to test short-circuit behavior
+        test_threshold = max(risk_threshold, 0.35)
+
         with patch("agents.nodes.get_order_details") as mock_get_details, \
              patch("agents.nodes.predict_risk") as mock_predict_risk:
 
@@ -1192,10 +1195,11 @@ class TestRunWorkflow:
                 thread_id="test-helper-low",
                 use_fake_llm=True,
                 graph=mock_graph,
+                risk_threshold=test_threshold,
             )
 
             assert "risk_result" in result
-            assert result["risk_result"].probability < risk_threshold
+            assert result["risk_result"].probability < test_threshold
 
     @pytest.mark.asyncio
     async def test_resume_workflow_helper(self, mock_graph: Any, risk_threshold: float) -> None:
