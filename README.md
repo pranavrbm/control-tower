@@ -108,6 +108,8 @@ Results from `reports/eval_summary.json` (10 orders, deterministic `FakeLLM`):
 }
 ```
 
+> **Note**: The above synthetic benchmark (10 orders) is a legacy smoke test. The production backtest on the full test split (27,079 orders) shows the full MILP system achieves a net benefit of **$166.23** vs. no action (95% CI: $9.95 to $457.96), beating all deployable baselines.
+
 ---
 
 ## 🚀 Quickstart

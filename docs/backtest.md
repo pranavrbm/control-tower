@@ -1,6 +1,6 @@
 # Backtest Assumptions & Caveats
 
-Generated: 2026-12-13T03:14:37.757754+00:00
+Generated: 2026-12-13T04:35:18.362703+00:00
 
 ## Core Assumptions (from `optimizer/assumptions.py`)
 

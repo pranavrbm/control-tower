@@ -13,7 +13,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 log = logging.getLogger(__name__)
 
 # Default fallback threshold when models/metrics.json is missing or invalid
-DEFAULT_RISK_THRESHOLD: float = 0.35
+# Matches the optimal_threshold from models/metrics.json (0.8444)
+DEFAULT_RISK_THRESHOLD: float = 0.8444
 METRICS_JSON_PATH: Path = Path("models/metrics.json")
 
 
