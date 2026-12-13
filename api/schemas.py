@@ -187,6 +187,70 @@ class ErrorResponse(BaseModel):
     )
 
 
+class ScenarioSummary(BaseModel):
+    """Summary of a scenario for listing."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str = Field(..., description="Scenario identifier")
+    display_name: str = Field(..., description="Human-readable display name")
+    description: str = Field(..., description="Scenario description")
+    affected_regions: list[str] = Field(default_factory=list, description="Affected regions")
+    affected_countries: list[str] = Field(default_factory=list, description="Affected countries")
+    duration_days: int = Field(..., description="Scenario duration in days")
+    severity: str = Field(..., description="Scenario severity level")
+
+
+class ScenarioRunRequest(BaseModel):
+    """Request to run a scenario simulation."""
+
+    model_config = ConfigDict(frozen=True)
+
+    scenario_name: str = Field(..., description="Name of scenario to run")
+    weekly_budget_usd: float = Field(default=50000.0, ge=0.0, description="Weekly mitigation budget in USD")
+    risk_threshold: float | None = Field(default=None, ge=0.0, le=1.0, description="Risk threshold (default: from config)")
+    inject_events: bool = Field(default=True, description="Whether to inject simulated events into retrieval index")
+
+
+class OrderRiskComparison(BaseModel):
+    """Order risk before/after scenario."""
+
+    model_config = ConfigDict(frozen=True)
+
+    order_id: str
+    region: str
+    country: str
+    category: str
+    probability_before: float
+    probability_after: float
+    delay_days_before: float
+    delay_days_after: float
+    flagged_before: bool
+    flagged_after: bool
+    affected: bool
+    sales: float
+
+
+class ScenarioRunResponse(BaseModel):
+    """Response from scenario run."""
+
+    model_config = ConfigDict(frozen=True)
+
+    scenario_name: str
+    scenario_display_name: str
+    affected_order_ids: list[str]
+    newly_flagged_order_ids: list[str]
+    value_at_risk_before_usd: float
+    value_at_risk_after_usd: float
+    plan_cost_usd: float
+    delay_days_avoided: float
+    orders_before: list[OrderRiskComparison]
+    orders_after: list[OrderRiskComparison]
+    optimization_explanation: str
+    simulated_events_injected: int
+    run_timestamp: datetime
+
+
 __all__ = [
     "HealthResponse",
     "WorkflowRunRequest",
@@ -199,4 +263,9 @@ __all__ = [
     "SimTriggerResponse",
     "EventResponse",
     "ErrorResponse",
+    "ScenarioSummary",
+    "ScenarioRunRequest",
+    "ScenarioRunResponse",
+    "OrderRiskComparison",
 ]
+

@@ -17,6 +17,19 @@ from uuid import uuid4
 
 import pandas as pd
 
+__all__ = [
+    "DisruptionScenario",
+    "OrderDisruptionSimulator",
+    "RunSimulationParams",
+    "generate_events",
+    "run_simulation",
+    "_load_test_order_indices",
+    "_load_orders_from_parquet",
+    "_get_orders",
+    "_generate_disruption_event",
+    "SYNTHETIC_ORDERS",
+]
+
 from agents.graph import run_workflow
 from core.config import get_risk_threshold
 from events.bus import ControlTowerEvent, InMemoryEventBus, get_event_bus
@@ -464,24 +477,47 @@ class RunSimulationParams:
 
 
 async def run_simulation(
-    params: RunSimulationParams = RunSimulationParams(),
+    params: RunSimulationParams | None = None,
+    *,
+    count: int = 5,
+    trigger_workflows: bool = False,
+    use_fake_llm: bool = True,
+    bus: InMemoryEventBus | None = None,
+    force_synthetic: bool = False,
+    seed: int = 42,
 ) -> list[dict[str, Any]]:
     """Convenience function to run simulation with default simulator.
 
     Args:
-        params: Simulation parameters.
+        params: Simulation parameters (RunSimulationParams object).
+        count: Number of events to generate.
+        trigger_workflows: If True, run workflow for each disrupted order.
+        use_fake_llm: Whether to use FakeLLM for workflows.
+        bus: Optional event bus override.
+        force_synthetic: If True, use synthetic orders for deterministic testing.
+        seed: Random seed for deterministic generation.
 
     Returns:
         List of result dictionaries.
     """
+    # Support both RunSimulationParams object and keyword arguments
+    if params is not None:
+        # Extract from RunSimulationParams object
+        count = params.count
+        trigger_workflows = params.trigger_workflows
+        use_fake_llm = params.use_fake_llm
+        bus = params.bus
+        force_synthetic = params.force_synthetic
+        seed = params.seed
+
     simulator = OrderDisruptionSimulator(
-        bus=params.bus, force_synthetic=params.force_synthetic, seed=params.seed
+        bus=bus, force_synthetic=force_synthetic, seed=seed
     )
     return await simulator.run_simulation(
-        count=params.count,
-        trigger_workflows=params.trigger_workflows,
-        use_fake_llm=params.use_fake_llm,
-        bus=params.bus,
+        count=count,
+        trigger_workflows=trigger_workflows,
+        use_fake_llm=use_fake_llm,
+        bus=bus,
     )
 
 

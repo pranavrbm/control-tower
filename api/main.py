@@ -25,6 +25,10 @@ from api.schemas import (
     ErrorResponse,
     EventResponse,
     HealthResponse,
+    OrderRiskComparison,
+    ScenarioRunRequest,
+    ScenarioRunResponse,
+    ScenarioSummary,
     SimTriggerRequest,
     SimTriggerResponse,
     WorkflowDetailResponse,
@@ -35,6 +39,8 @@ from api.schemas import (
 from core.config import get_risk_threshold, settings
 from events.bus import ControlTowerEvent, InMemoryEventBus, get_event_bus
 from schemas import ApprovalDecision
+from sim.scenarios import list_scenarios as list_scenarios_fn
+from sim.scenarios import run_scenario
 from sim.simulator import RunSimulationParams, run_simulation
 
 log = logging.getLogger(__name__)
@@ -468,6 +474,94 @@ async def get_events(limit: int = Query(default=50, ge=1, le=200)) -> EventRespo
     )
 
 
+# Scenario endpoints
+@app.get("/scenarios", response_model=list[ScenarioSummary])
+async def list_scenarios() -> list[ScenarioSummary]:
+    """List all available disruption scenarios."""
+    scenarios = list_scenarios_fn()
+    return [
+        ScenarioSummary(
+            name=s["name"],
+            display_name=s["display_name"],
+            description=s["description"],
+            affected_regions=s["affected_regions"],
+            affected_countries=s["affected_countries"],
+            duration_days=s["duration_days"],
+            severity=s["severity"],
+        )
+        for s in scenarios
+    ]
+
+
+@app.post("/scenarios/run", response_model=ScenarioRunResponse)
+async def run_scenario_endpoint(request: ScenarioRunRequest) -> ScenarioRunResponse:
+    """Run a disruption scenario simulation.
+
+    Scores all test-split orders before and after the scenario shock,
+    flags orders crossing the risk threshold, runs the optimizer under
+    the weekly budget, and returns the comparison.
+    """
+    result = await run_scenario(
+        scenario_name=request.scenario_name,
+        weekly_budget_usd=request.weekly_budget_usd,
+        risk_threshold=request.risk_threshold,
+        inject_events=request.inject_events,
+    )
+
+    # Convert orders to response format
+    orders_before = [
+        OrderRiskComparison(
+            order_id=o["order_id"],
+            region=o["region"],
+            country=o["country"],
+            category=o["category"],
+            probability_before=o["probability"],
+            probability_after=o["probability"],  # Will be overridden below
+            delay_days_before=o["delay_days"],
+            delay_days_after=o["delay_days"],  # Will be overridden below
+            flagged_before=o["flagged"],
+            flagged_after=o["flagged"],  # Will be overridden below
+            affected=o.get("affected", False),
+            sales=o["sales"],
+        )
+        for o in result.orders_before
+    ]
+
+    orders_after = [
+        OrderRiskComparison(
+            order_id=o["order_id"],
+            region=o["region"],
+            country=o["country"],
+            category=o["category"],
+            probability_before=0.0,  # Not used in after
+            probability_after=o["probability"],
+            delay_days_before=0.0,  # Not used in after
+            delay_days_after=o["delay_days"],
+            flagged_before=False,  # Not used in after
+            flagged_after=o["flagged"],
+            affected=o.get("affected", False),
+            sales=o["sales"],
+        )
+        for o in result.orders_after
+    ]
+
+    return ScenarioRunResponse(
+        scenario_name=result.scenario_name,
+        scenario_display_name=result.scenario_display_name,
+        affected_order_ids=result.affected_order_ids,
+        newly_flagged_order_ids=result.newly_flagged_order_ids,
+        value_at_risk_before_usd=result.value_at_risk_before_usd,
+        value_at_risk_after_usd=result.value_at_risk_after_usd,
+        plan_cost_usd=result.plan_cost_usd,
+        delay_days_avoided=result.delay_days_avoided,
+        orders_before=orders_before,
+        orders_after=orders_after,
+        optimization_explanation=result.optimization_explanation,
+        simulated_events_injected=result.simulated_events_injected,
+        run_timestamp=result.run_timestamp,
+    )
+
+
 # Error handlers
 @app.exception_handler(HTTPException)
 async def http_exception_handler(_request: Any, exc: HTTPException) -> Any:
@@ -500,3 +594,4 @@ if __name__ == "__main__":
     import uvicorn
 
     uvicorn.run("api.main:app", host="0.0.0.0", port=8000, reload=True)
+

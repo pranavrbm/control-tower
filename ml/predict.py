@@ -16,17 +16,17 @@ import shap
 import xgboost as xgb
 
 from core.config import get_risk_threshold
+from ml.calibration import (
+    IsotonicCalibratedModel,  # noqa: F401 - needed for unpickling
+    PlattCalibratedModel,  # noqa: F401 - needed for unpickling
+    XGBoostWrapper,  # noqa: F401 - needed for unpickling
+)
 from ml.data import (
     FEATURE_COLUMNS,
     compute_delay_days,
     drop_leakage_columns,
     engineer_features,
     load_raw_data,
-)
-from ml.train import (
-    _IsotonicCalibratedModel,  # noqa: F401 - needed for unpickling
-    _PlattCalibratedModel,  # noqa: F401 - needed for unpickling
-    _XGBoostWrapper,  # noqa: F401 - needed for unpickling
 )
 from schemas import RiskResult, ShapDriver
 

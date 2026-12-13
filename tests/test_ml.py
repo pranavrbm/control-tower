@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -15,13 +17,16 @@ from sklearn.ensemble import IsolationForest
 from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LogisticRegression
 
+from ml.calibration import IsotonicCalibratedModel, PlattCalibratedModel, XGBoostWrapper
 from ml.data import FEATURE_COLUMNS, TARGET_COLUMN
-from ml.predict import predict_risk
+from ml.predict import (
+    ISOLATION_FOREST_PATH,
+    PREPROCESSOR_PATH,
+    XGBOOST_CALIBRATED_PATH,
+    predict_risk,
+)
 from ml.train import (
     CalibrationPlotParams,
-    _IsotonicCalibratedModel,
-    _PlattCalibratedModel,
-    _XGBoostWrapper,
     calibrate_probabilities,
     create_preprocessor,
     detect_gpu,
@@ -132,7 +137,7 @@ class TestTrainXGBoost:
 
 
 class TestXGBoostWrapper:
-    """Tests for _XGBoostWrapper class."""
+    """Tests for XGBoostWrapper class."""
 
     def test_wrapper_predict_proba(self, sample_data: tuple) -> None:
         """Test that wrapper returns correct probability shape."""
@@ -140,7 +145,7 @@ class TestXGBoostWrapper:
         X_train, y_train, X_val, y_val, _, _, _ = prepare_features(train_df, val_df, train_df)
 
         model = train_xgboost(X_train, y_train, X_val, y_val, use_gpu=False)
-        wrapper = _XGBoostWrapper(model)
+        wrapper = XGBoostWrapper(model)
 
         proba = wrapper.predict_proba(X_val)
         assert proba.shape == (X_val.shape[0], 2)
@@ -482,18 +487,18 @@ class TestCalibrationModelsPickling:
     """Tests that calibration model classes can be pickled/unpickled."""
 
     def test_isotonic_calibrated_model_pickling(self, sample_data: tuple) -> None:
-        """Test _IsotonicCalibratedModel can be pickled and unpickled."""
+        """Test IsotonicCalibratedModel can be pickled and unpickled."""
         train_df, val_df, _ = sample_data
         X_train, y_train, X_val, y_val, _, _, _ = prepare_features(train_df, val_df, train_df)
 
         model = train_xgboost(X_train, y_train, X_val, y_val, use_gpu=False)
-        wrapper = _XGBoostWrapper(model)
+        wrapper = XGBoostWrapper(model)
 
         iso_reg = IsotonicRegression(out_of_bounds="clip")
         proba = wrapper.predict_proba(X_val)[:, 1]
         iso_reg.fit(proba, y_val)
 
-        calibrated_model = _IsotonicCalibratedModel(wrapper, iso_reg)
+        calibrated_model = IsotonicCalibratedModel(wrapper, iso_reg)
 
         with tempfile.NamedTemporaryFile(suffix=".joblib", delete=False) as f:
             temp_path = Path(f.name)
@@ -510,18 +515,18 @@ class TestCalibrationModelsPickling:
             temp_path.unlink(missing_ok=True)
 
     def test_platt_calibrated_model_pickling(self, sample_data: tuple) -> None:
-        """Test _PlattCalibratedModel can be pickled and unpickled."""
+        """Test PlattCalibratedModel can be pickled and unpickled."""
         train_df, val_df, _ = sample_data
         X_train, y_train, X_val, y_val, _, _, _ = prepare_features(train_df, val_df, train_df)
 
         model = train_xgboost(X_train, y_train, X_val, y_val, use_gpu=False)
-        wrapper = _XGBoostWrapper(model)
+        wrapper = XGBoostWrapper(model)
 
         platt = LogisticRegression(solver="lbfgs", max_iter=1000)
         proba = wrapper.predict_proba(X_val)[:, 1].reshape(-1, 1)
         platt.fit(proba, y_val)
 
-        calibrated_model = _PlattCalibratedModel(wrapper, platt)
+        calibrated_model = PlattCalibratedModel(wrapper, platt)
 
         with tempfile.NamedTemporaryFile(suffix=".joblib", delete=False) as f:
             temp_path = Path(f.name)
@@ -536,6 +541,92 @@ class TestCalibrationModelsPickling:
             assert np.allclose(proba.sum(axis=1), 1.0)
         finally:
             temp_path.unlink(missing_ok=True)
+
+
+class TestCalibrationModelPicklingAcrossProcesses:
+    """Regression tests for pickling calibrated models across module boundaries."""
+
+    def test_calibrated_model_pickling_across_processes(self, sample_data: tuple, tmp_path: Path) -> None:
+        """Test that a calibrated model saved in one process can be loaded in a subprocess
+        that imports only ml.predict (not ml.train).
+
+        This is a regression test for the issue where calibration model classes were defined
+        in ml.train (run as __main__) and couldn't be unpickled from ml.predict.
+        """
+        train_df, val_df, test_df = sample_data
+        X_train, y_train, X_val, y_val, X_test, y_test, preprocessor = prepare_features(
+            train_df, val_df, test_df
+        )
+
+        model = train_xgboost(X_train, y_train, X_val, y_val, use_gpu=False)
+        calibrated_model, _, _ = calibrate_probabilities(model, X_val, y_val, X_test, y_test)
+
+        # Save all artifacts needed for prediction
+        model_path = tmp_path / "calibrated_model.joblib"
+        preprocessor_path = tmp_path / "preprocessor.joblib"
+        iso_forest_path = tmp_path / "isolation_forest.joblib"
+
+        joblib.dump(calibrated_model, model_path)
+        joblib.dump(preprocessor, preprocessor_path)
+
+        # Train and save a simple isolation forest
+        iso_forest = train_isolation_forest(X_train)
+        joblib.dump(iso_forest, iso_forest_path)
+
+        # Run a subprocess that imports only ml.predict and ml.calibration
+        # and loads the model without importing ml.train
+        subprocess_code = f"""
+import sys
+sys.path.insert(0, r"{Path.cwd()}")
+import joblib
+import numpy as np
+from pathlib import Path
+
+# Import calibration classes first (so they're available for unpickling)
+from ml.calibration import IsotonicCalibratedModel, PlattCalibratedModel, XGBoostWrapper
+
+# Load the artifacts
+calibrated_model = joblib.load(r"{model_path}")
+preprocessor = joblib.load(r"{preprocessor_path}")
+
+# Transform test data
+X_val_transformed = preprocessor.transform(joblib.load(r"{tmp_path}/val_features.joblib"))
+
+# Test prediction
+proba = calibrated_model.predict_proba(X_val_transformed[:5])
+assert proba.shape == (5, 2)
+assert np.allclose(proba.sum(axis=1), 1.0)
+print("SUCCESS")
+"""
+
+        # Save validation features for the subprocess
+        joblib.dump(val_df[FEATURE_COLUMNS].iloc[:10], tmp_path / "val_features.joblib")
+
+        result = subprocess.run(
+            [sys.executable, "-c", subprocess_code],
+            check=False,
+            capture_output=True,
+            text=True,
+            cwd=Path.cwd(),
+        )
+        assert result.returncode == 0, f"Subprocess failed: {result.stderr}\n{result.stdout}"
+        assert "SUCCESS" in result.stdout
+
+    def test_predict_risk_returns_valid_probability_with_real_artifacts(self) -> None:
+        """Test that predict_risk returns a probability in [0, 1] when real artifacts exist.
+
+        This test is skipped if the real model artifacts don't exist (e.g., in CI).
+        """
+        # Skip if artifacts don't exist
+        if not (PREPROCESSOR_PATH.exists() and XGBOOST_CALIBRATED_PATH.exists() and ISOLATION_FOREST_PATH.exists()):
+            pytest.skip("Real model artifacts not found, skipping integration test")
+
+        # Test with a known valid order index from the data
+        # The raw data has 180519 rows, index 0 should be valid
+        result = predict_risk(0)
+
+        assert isinstance(result.probability, float)
+        assert 0.0 <= result.probability <= 1.0, f"Probability {result.probability} not in [0, 1]"
 
 
 if __name__ == "__main__":

@@ -272,6 +272,7 @@ class AgentTrace(BaseModel):
 __all__ = [
     "Order",
     "RiskResult",
+    "ShapDriver",
     "NewsEvent",
     "NewsEventType",
     "NewsEventSeverity",

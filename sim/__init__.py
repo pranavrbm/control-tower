@@ -2,6 +2,14 @@
 
 from __future__ import annotations
 
+from sim.scenarios import (
+    SCENARIOS,
+    Scenario,
+    ScenarioResult,
+    get_scenario,
+    list_scenarios,
+    run_scenario,
+)
 from sim.simulator import (
     DisruptionScenario,
     OrderDisruptionSimulator,
@@ -14,4 +22,10 @@ __all__ = [
     "OrderDisruptionSimulator",
     "generate_events",
     "run_simulation",
+    "Scenario",
+    "ScenarioResult",
+    "SCENARIOS",
+    "get_scenario",
+    "list_scenarios",
+    "run_scenario",
 ]

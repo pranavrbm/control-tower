@@ -354,6 +354,33 @@ class TestMonitorNode:
             assert trace.error_message is not None
             assert "Order not found" in trace.error_message
 
+    @pytest.mark.asyncio
+    async def test_monitor_node_risk_model_unavailable(
+        self, initial_state: ControlTowerState
+    ) -> None:
+        """Test monitor_node marks state as risk_model_unavailable when predict_risk fails."""
+        with (
+            patch("agents.nodes.get_order_details") as mock_get_details,
+            patch("agents.nodes.predict_risk", side_effect=RuntimeError("Model load failed")),
+        ):
+            mock_get_details.return_value = {
+                "order_id": "0",
+                "region": "East Asia",
+                "country": "China",
+                "category": "Semiconductors",
+            }
+
+            result = await monitor_node(initial_state)
+
+            assert result.get("risk_model_unavailable") is True
+            assert result.get("risk_result") is None
+            assert len(result["traces"]) == 1
+            trace = result["traces"][0]
+            assert trace.status == "error"
+            assert trace.error_message is not None
+            assert "Risk model unavailable" in trace.error_message
+            assert trace.output_data.get("risk_model_unavailable") is True
+
 
 # ============================================================================
 # Investigator Node Tests
@@ -1121,6 +1148,35 @@ class TestGraphIntegration:
             trace_names = [t.agent_name for t in result.get("traces", [])]
             planner_count = trace_names.count("planner")
             assert planner_count >= 2
+
+    @pytest.mark.asyncio
+    async def test_risk_model_unavailable_short_circuits(
+        self, initial_state: ControlTowerState, mock_graph: Any
+    ) -> None:
+        """Test that when risk model is unavailable, workflow short-circuits to END."""
+        with (
+            patch("agents.nodes.get_order_details") as mock_get_details,
+            patch("agents.nodes.predict_risk", side_effect=RuntimeError("Model load failed")),
+        ):
+            mock_get_details.return_value = {
+                "order_id": "0",
+                "region": "East Asia",
+                "country": "China",
+                "category": "Semiconductors",
+            }
+
+            config = {"configurable": {"thread_id": "test-risk-unavailable"}}
+            result = await mock_graph.ainvoke(initial_state, config=config)
+
+            # Should short-circuit after monitor_node (no investigator, planner, etc.)
+            assert result.get("risk_model_unavailable") is True
+            assert result.get("risk_result") is None
+            trace_names = [t.agent_name for t in result.get("traces", [])]
+            assert trace_names == ["monitor"]
+            # Verify monitor trace shows error
+            monitor_trace = result["traces"][0]
+            assert monitor_trace.status == "error"
+            assert "Risk model unavailable" in monitor_trace.error_message
 
 
 # ============================================================================

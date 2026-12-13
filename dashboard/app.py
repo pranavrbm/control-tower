@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
 from core.config import get_risk_threshold
@@ -162,6 +164,267 @@ async def api_post(client: httpx.AsyncClient, endpoint: str, json_data: dict[str
             return response.json()
         else:
             return None
+
+
+# ============================================================================
+# Scenario Simulation Components
+# ============================================================================
+
+
+async def api_get_scenarios(client: httpx.AsyncClient) -> list[dict[str, Any]]:
+    """Fetch available scenarios from API."""
+    return await api_get(client, "/scenarios") or []
+
+
+async def api_run_scenario(
+    client: httpx.AsyncClient,
+    scenario_name: str,
+    weekly_budget_usd: float,
+    risk_threshold: float | None,
+    inject_events: bool,
+) -> dict[str, Any] | None:
+    """Run a scenario via API."""
+    return await api_post(
+        client,
+        "/scenarios/run",
+        {
+            "scenario_name": scenario_name,
+            "weekly_budget_usd": weekly_budget_usd,
+            "risk_threshold": risk_threshold,
+            "inject_events": inject_events,
+        },
+    )
+
+
+def render_scenario_tab(client: httpx.AsyncClient) -> None:
+    """Render the Scenario What-If Analysis tab."""
+    st.subheader("📊 Scenario What-If Analysis")
+    st.caption("Simulate disruption scenarios and analyze impact on order risk and mitigation plans")
+
+    # Fetch available scenarios
+    scenarios = st.session_state.get("scenarios_cache")
+    if not scenarios:
+        with st.spinner("Loading scenarios..."):
+            scenarios = asyncio.run(api_get_scenarios(client))
+        if scenarios:
+            st.session_state["scenarios_cache"] = scenarios
+
+    if not scenarios:
+        st.warning("No scenarios available. Check API connection.")
+        return
+
+    # Scenario selection
+    scenario_options = {s["display_name"]: s["name"] for s in scenarios}
+    selected_display = st.selectbox(
+        "Select Scenario",
+        options=list(scenario_options.keys()),
+        index=0,
+        help="Choose a disruption scenario to simulate",
+    )
+    selected_name = scenario_options[selected_display]
+
+    # Show scenario details
+    selected_scenario = next(s for s in scenarios if s["name"] == selected_name)
+    with st.expander("Scenario Details", expanded=False):
+        st.write(f"**Description:** {selected_scenario['description']}")
+        st.write(f"**Affected Regions:** {', '.join(selected_scenario['affected_regions']) or 'N/A'}")
+        st.write(f"**Affected Countries:** {', '.join(selected_scenario['affected_countries']) or 'N/A'}")
+        st.write(f"**Duration:** {selected_scenario['duration_days']} days")
+        st.write(f"**Severity:** {selected_scenario['severity'].upper()}")
+
+    # Simulation parameters
+    col1, col2, col3 = st.columns(3)
+    with col1:
+        weekly_budget = st.number_input(
+            "Weekly Budget (USD)",
+            min_value=0.0,
+            value=50000.0,
+            step=5000.0,
+            help="Maximum mitigation budget for optimizer",
+        )
+    with col2:
+        default_threshold = get_risk_threshold()
+        risk_threshold = st.slider(
+            "Risk Threshold",
+            0.0,
+            1.0,
+            default_threshold,
+            0.05,
+            help="Probability threshold for high-risk classification",
+        )
+    with col3:
+        inject_events = st.checkbox(
+            "Inject Simulated Events",
+            value=True,
+            help="Add scenario events to retrieval index for RAG",
+        )
+
+    # Run button
+    run_button = st.button("🚀 Run Scenario", type="primary", use_container_width=True)
+
+    # Run scenario
+    if run_button:
+        with st.spinner(f"Running scenario '{selected_display}'... This may take a minute."):
+            result = asyncio.run(
+                api_run_scenario(
+                    client,
+                    selected_name,
+                    weekly_budget,
+                    risk_threshold,
+                    inject_events,
+                )
+            )
+
+        if result:
+            st.session_state["last_scenario_result"] = result
+            st.success("Scenario simulation completed!")
+            st.rerun()
+        else:
+            st.error("Failed to run scenario. Check API logs.")
+
+    # Display results
+    result = st.session_state.get("last_scenario_result")
+    if result and result.get("scenario_name") == selected_name:
+        render_scenario_results(result)
+
+
+def render_scenario_results(result: dict[str, Any]) -> None:
+    """Render scenario simulation results."""
+    st.divider()
+    st.subheader("📈 Simulation Results")
+
+    # Summary metrics
+    col1, col2, col3, col4 = st.columns(4)
+    with col1:
+        st.metric(
+            "Value at Risk (Before)",
+            f"${result['value_at_risk_before_usd']:,.0f}",
+        )
+    with col2:
+        st.metric(
+            "Value at Risk (After)",
+            f"${result['value_at_risk_after_usd']:,.0f}",
+            delta=f"${result['value_at_risk_after_usd'] - result['value_at_risk_before_usd']:,.0f}",
+            delta_color="inverse",
+        )
+    with col3:
+        st.metric("Newly Flagged Orders", len(result["newly_flagged_order_ids"]))
+    with col4:
+        st.metric(
+            "Plan Cost / Delay Avoided",
+            f"${result['plan_cost_usd']:,.0f} / {result['delay_days_avoided']:.1f} days",
+        )
+
+    if result.get("simulated_events_injected", 0) > 0:
+        st.info(f"📰 Injected {result['simulated_events_injected']} simulated events into retrieval index")
+
+    # Before/After comparison table
+    st.write("### Order Risk Comparison")
+
+    # Prepare data for table
+    orders_before = result.get("orders_before", [])
+    orders_after = result.get("orders_after", [])
+
+    # Merge before/after for display
+    comparison_rows = []
+    for before, after in zip(orders_before, orders_after, strict=False):
+        if before["order_id"] == after["order_id"]:
+            prob_change = after["probability_after"] - before["probability_before"]
+            delay_change = after["delay_days_after"] - before["delay_days_before"]
+            comparison_rows.append({
+                "Order ID": before["order_id"],
+                "Region": before["region"],
+                "Country": before["country"],
+                "Category": before["category"],
+                "Prob. Before": f"{before['probability_before']:.1%}",
+                "Prob. After": f"{after['probability_after']:.1%}",
+                "Δ Probability": f"{prob_change:+.1%}",
+                "Delay Before": f"{before['delay_days_before']:.1f}d",
+                "Delay After": f"{after['delay_days_after']:.1f}d",
+                "Δ Delay": f"{delay_change:+.1f}d",
+                "Flagged Before": "🔴" if before["flagged_before"] else "🟢",
+                "Flagged After": "🔴" if after["flagged_after"] else "🟢",
+                "Affected": "⚡" if after.get("affected", False) else "",
+                "Sales": f"${before['sales']:,.0f}",
+            })
+
+    if comparison_rows:
+        df = pd.DataFrame(comparison_rows)
+        # Highlight affected rows
+        def highlight_affected(row):
+            if row["Affected"] == "⚡":
+                return ["background-color: #fff3cd"] * len(row)
+            return [""] * len(row)
+
+        st.dataframe(
+            df.style.apply(highlight_affected, axis=1),
+            use_container_width=True,
+            hide_index=True,
+            height=400,
+        )
+
+    # Chart: Probability distribution before vs after
+    st.write("### Risk Probability Distribution")
+
+    # Create histogram data
+    probs_before = [o["probability_before"] for o in orders_before]
+    probs_after = [o["probability_after"] for o in orders_after]
+
+
+    fig = go.Figure()
+    fig.add_trace(go.Histogram(
+        x=probs_before,
+        name="Before Scenario",
+        opacity=0.6,
+        nbinsx=20,
+        marker_color="#1f77b4",
+    ))
+    fig.add_trace(go.Histogram(
+        x=probs_after,
+        name="After Scenario",
+        opacity=0.6,
+        nbinsx=20,
+        marker_color="#ff7f0e",
+    ))
+
+    # Add threshold line
+    threshold = get_risk_threshold()
+    fig.add_vline(
+        x=threshold,
+        line_dash="dash",
+        line_color="red",
+        annotation_text=f"Threshold ({threshold:.0%})",
+        annotation_position="top",
+    )
+
+    fig.update_layout(
+        barmode="overlay",
+        title="Late Delivery Probability Distribution",
+        xaxis_title="Probability of Late Delivery",
+        yaxis_title="Number of Orders",
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        height=400,
+    )
+
+    st.plotly_chart(fig, use_container_width=True)
+
+    # Optimization explanation
+    if result.get("optimization_explanation"):
+        with st.expander("🔧 Optimization Details", expanded=False):
+            st.text(result["optimization_explanation"])
+
+    # Newly flagged orders detail
+    if result.get("newly_flagged_order_ids"):
+        st.write("### ⚠️ Newly Flagged Orders (Crossed Threshold)")
+        for order_id in result["newly_flagged_order_ids"]:
+            # Find the after record
+            after_rec = next((o for o in orders_after if o["order_id"] == order_id), None)
+            if after_rec:
+                st.write(
+                    f"- **{order_id}**: {after_rec['probability_after']:.1%} probability, "
+                    f"{after_rec['delay_days_after']:.1f}d delay, "
+                    f"${after_rec['sales']:,.0f} value"
+                )
 
 
 # ============================================================================
@@ -688,8 +951,8 @@ def main() -> None:
     render_kpi_strip(metrics)
 
     # Tabs
-    tab1, tab2, tab3 = st.tabs(
-        ["📋 HITL Approval Queue", "🔍 Workflow & Trace Inspector", "📡 Live Event Stream"]
+    tab1, tab2, tab3, tab4 = st.tabs(
+        ["📋 HITL Approval Queue", "🔍 Workflow & Trace Inspector", "📡 Live Event Stream", "📊 Scenario What-If"]
     )
 
     with tab1:
@@ -700,6 +963,9 @@ def main() -> None:
 
     with tab3:
         render_event_stream(client)
+
+    with tab4:
+        render_scenario_tab(client)
 
 
 if __name__ == "__main__":

@@ -52,6 +52,7 @@ class ControlTowerState(TypedDict, total=False):
         execution_summary: Summary of plan execution (simulated dispatch).
         traces: Accumulated agent traces for observability (using operator.add for merging).
         use_fake_llm: Whether to use FakeLLM for testing (no API calls).
+        risk_model_unavailable: True if the ML risk model failed to load, causing short-circuit.
     """
 
     order_id: int | str
@@ -71,6 +72,7 @@ class ControlTowerState(TypedDict, total=False):
     execution_summary: str
     traces: Annotated[list[AgentTrace], _merge_traces]
     use_fake_llm: bool
+    risk_model_unavailable: bool
 
 
 def get_initial_state(

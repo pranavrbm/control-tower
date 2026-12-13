@@ -133,6 +133,9 @@ async def monitor_node(state: ControlTowerState) -> ControlTowerState:
 
     Calls the underlying functions from mcp_servers/supply_chain_server.py
     and ml/predict.py to get order details and risk assessment.
+
+    If the risk model is unavailable, logs an ERROR and marks the state with
+    'risk_model_unavailable' so downstream nodes can handle it gracefully.
     """
     agent_name = "monitor"
     start_time = time.perf_counter()
@@ -183,6 +186,7 @@ async def monitor_node(state: ControlTowerState) -> ControlTowerState:
         # Update state
         state["order_details"] = order_details
         state["risk_result"] = risk_result
+        state["risk_model_unavailable"] = False
         state["traces"] = state.get("traces", []) + [trace]
 
         log.info(
@@ -198,10 +202,10 @@ async def monitor_node(state: ControlTowerState) -> ControlTowerState:
         duration_ms = (time.perf_counter() - start_time) * 1000
         completed_at = datetime.now(UTC)
 
-        error_msg = f"Monitor node failed: {e}"
+        error_msg = f"Risk model unavailable: {e}"
         log.exception(error_msg)
 
-        output_data = {}
+        output_data = {"risk_model_unavailable": True}
         trace = _create_trace(
             agent_name=agent_name,
             run_id=run_id,
@@ -217,6 +221,10 @@ async def monitor_node(state: ControlTowerState) -> ControlTowerState:
             duration_ms=duration_ms,
         )
 
+        # Mark state as risk model unavailable - downstream should short-circuit
+        state["order_details"] = order_details if "order_details" in locals() else {}
+        state["risk_result"] = None
+        state["risk_model_unavailable"] = True
         state["traces"] = state.get("traces", []) + [trace]
         return state
 

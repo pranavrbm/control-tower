@@ -50,9 +50,10 @@ import xgboost as xgb
 from sklearn.metrics import roc_auc_score
 
 from core.config import get_risk_threshold
+from ml.calibration import IsotonicCalibratedModel, PlattCalibratedModel, XGBoostWrapper  # noqa: F401 - needed for unpickling
 from ml.data import FEATURE_COLUMNS
 from ml.predict import _load_models, _model_cache
-from ml.train import _IsotonicCalibratedModel, _PlattCalibratedModel, _XGBoostWrapper, load_data  # noqa: F401 - needed for unpickling
+from ml.train import load_data  # noqa: F401 - needed for unpickling
 from optimizer.assumptions import (
     SLA_PENALTY_RATE_PER_DAY,
     load_expected_delay_by_mode,

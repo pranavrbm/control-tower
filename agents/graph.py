@@ -123,6 +123,11 @@ def build_control_tower_graph(
 
     # Conditional edge: monitor -> investigator or END (based on risk threshold)
     def should_investigate(state: ControlTowerState) -> Literal["investigator", "end"]:
+        # Check if risk model is unavailable
+        if state.get("risk_model_unavailable"):
+            log.error("Risk model unavailable - short-circuiting workflow to END")
+            return "end"
+
         risk_result = state.get("risk_result")
         risk_threshold = state.get("risk_threshold")
         if risk_threshold is None:

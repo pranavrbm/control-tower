@@ -45,6 +45,7 @@ from sklearn.metrics import (
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
+from ml.calibration import IsotonicCalibratedModel, PlattCalibratedModel, XGBoostWrapper
 from ml.data import FEATURE_COLUMNS, TARGET_COLUMN
 from optimizer.assumptions import (
     C_FALSE_DEFAULT,
@@ -311,57 +312,6 @@ def train_xgboost(  # noqa: N803 - ML convention uses X_train, X_val
     return model
 
 
-class _XGBoostWrapper:
-    """Wrapper to make XGBoost Booster compatible with sklearn's CalibratedClassifierCV."""
-
-    def __init__(self, booster: xgb.Booster) -> None:
-        self.booster = booster
-
-    def predict_proba(self, X: np.ndarray) -> np.ndarray:  # noqa: N803 - ML convention
-        """Predict class probabilities.
-
-        Args:
-            X: Feature matrix.
-
-        Returns:
-            Array of shape (n_samples, 2) with probabilities for class 0 and 1.
-        """
-        dmatrix = xgb.DMatrix(X)
-        proba_pos = self.booster.predict(dmatrix)
-        proba_neg = 1.0 - proba_pos
-        return np.column_stack([proba_neg, proba_pos])
-
-    def fit(self, _X: np.ndarray, _y: np.ndarray) -> _XGBoostWrapper:  # noqa: N803 - ML convention
-        """No-op fit method (already trained)."""
-        return self
-
-
-class _IsotonicCalibratedModel:
-    """Isotonic regression calibrated model wrapper (module-level for pickling)."""
-
-    def __init__(self, base_wrapper: _XGBoostWrapper, iso_reg: Any) -> None:
-        self.base_wrapper = base_wrapper
-        self.iso_reg = iso_reg
-
-    def predict_proba(self, X: np.ndarray) -> np.ndarray:  # noqa: N803
-        proba = self.base_wrapper.predict_proba(X)[:, 1]
-        cal_proba = self.iso_reg.predict(proba)
-        return np.column_stack([1.0 - cal_proba, cal_proba])
-
-
-class _PlattCalibratedModel:
-    """Platt scaling (logistic regression) calibrated model wrapper (module-level for pickling)."""
-
-    def __init__(self, base_wrapper: _XGBoostWrapper, platt: Any) -> None:
-        self.base_wrapper = base_wrapper
-        self.platt = platt
-
-    def predict_proba(self, X: np.ndarray) -> np.ndarray:  # noqa: N803
-        proba = self.base_wrapper.predict_proba(X)[:, 1].reshape(-1, 1)
-        cal_proba = self.platt.predict_proba(proba)[:, 1]
-        return np.column_stack([1.0 - cal_proba, cal_proba])
-
-
 def calibrate_probabilities(
     xgboost_model: xgb.Booster,
     X_val: np.ndarray,  # noqa: N803
@@ -387,7 +337,7 @@ def calibrate_probabilities(
     log.info("Calibrating probabilities on validation split...")
 
     # Wrap XGBoost model for sklearn compatibility
-    xgb_wrapper = _XGBoostWrapper(xgboost_model)
+    xgb_wrapper = XGBoostWrapper(xgboost_model)
 
     # Get uncalibrated probabilities on validation
     val_proba_uncal = xgb_wrapper.predict_proba(X_val)[:, 1]
@@ -413,7 +363,7 @@ def calibrate_probabilities(
         iso_reg = IsotonicRegression(out_of_bounds="clip")
         iso_reg.fit(val_proba_uncal, y_val)
 
-        calibrated_model = _IsotonicCalibratedModel(xgb_wrapper, iso_reg)
+        calibrated_model = IsotonicCalibratedModel(xgb_wrapper, iso_reg)
         log.info("Isotonic calibration successful")
     except Exception as e:
         log.warning("Isotonic calibration failed (%s), falling back to Platt scaling (sigmoid)", e)
@@ -425,7 +375,7 @@ def calibrate_probabilities(
             platt = LogisticRegression(solver="lbfgs", max_iter=1000)
             platt.fit(val_proba_2d, y_val)
 
-            calibrated_model = _PlattCalibratedModel(xgb_wrapper, platt)
+            calibrated_model = PlattCalibratedModel(xgb_wrapper, platt)
             log.info("Platt scaling (sigmoid) calibration successful")
         except Exception:
             log.exception("Both calibration methods failed")
