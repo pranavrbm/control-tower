@@ -28,6 +28,19 @@ from mcp_servers.supply_chain_server import (
 )
 from schemas import NewsEvent, NewsEventSeverity, NewsEventType, RiskResult
 
+# Skip markers for tests that depend on gitignored data files
+TEST_PARQUET_PATH = Path("data/processed/test.parquet")
+skip_if_no_test_parquet = pytest.mark.skipif(
+    not TEST_PARQUET_PATH.exists(),
+    reason="data/processed/test.parquet not found",
+)
+
+SUPPLIERS_PARQUET_PATH = Path("data/processed/suppliers.parquet")
+skip_if_no_suppliers_parquet = pytest.mark.skipif(
+    not SUPPLIERS_PARQUET_PATH.exists(),
+    reason="data/processed/suppliers.parquet not found",
+)
+
 
 class TestSupplierGeneration:
     """Tests for supplier table generation."""
@@ -224,6 +237,7 @@ class TestMCPToolsRegistration:
 class TestGetOrderDetails:
     """Tests for get_order_details tool."""
 
+    @skip_if_no_test_parquet
     @patch("mcp_servers.supply_chain_server.pd.read_parquet")
     def test_get_order_details_from_processed(self, mock_read_parquet: MagicMock) -> None:
         """Test getting order details from processed parquet."""
@@ -391,6 +405,7 @@ class TestGetAlternateSuppliers:
 class TestEstimateMitigationCost:
     """Tests for estimate_mitigation_cost tool."""
 
+    @skip_if_no_suppliers_parquet
     @patch("mcp_servers.supply_chain_server.get_order_details")
     def test_estimate_expedite_shipping(self, mock_get_order: MagicMock) -> None:
         """Test expedite_shipping cost estimation."""
@@ -411,6 +426,7 @@ class TestEstimateMitigationCost:
         assert result["details"]["current_shipping_mode"] == "Standard"
         assert result["details"]["target_shipping_mode"] == "Express"
 
+    @skip_if_no_suppliers_parquet
     @patch("mcp_servers.supply_chain_server.get_order_details")
     @patch("mcp_servers.supply_chain_server.get_supplier_by_id")
     def test_estimate_alternate_supplier(
@@ -451,6 +467,7 @@ class TestEstimateMitigationCost:
         assert "supplier_on_time_rate" in result["details"]
         assert "supplier_cost_multiplier" in result["details"]
 
+    @skip_if_no_suppliers_parquet
     @patch("mcp_servers.supply_chain_server.get_order_details")
     def test_estimate_alternate_route(self, mock_get_order: MagicMock) -> None:
         """Test alternate_route cost estimation."""
@@ -477,6 +494,7 @@ class TestEstimateMitigationCost:
         with pytest.raises(ValueError, match="Unknown action_type"):
             estimate_mitigation_cost("123", "invalid_action")
 
+    @skip_if_no_suppliers_parquet
     @patch("mcp_servers.supply_chain_server.get_order_details")
     def test_estimate_alternate_supplier_optional_id(self, mock_get_order: MagicMock) -> None:
         """Test alternate_supplier works without supplier_id (now optional)."""
