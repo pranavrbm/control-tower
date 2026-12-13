@@ -49,49 +49,67 @@ MIN_CLI_ARGS: Final[int] = 2
 _model_cache: dict[str, Any] = {}
 
 
-def _extract_xgb_estimator(calibrated_model: Any) -> Any:
-    """Extract XGBClassifier from a CalibratedClassifierCV wrapping a Pipeline.
+def _extract_xgb_booster(calibrated_model: Any) -> Any:
+    """Extract the underlying xgb.Booster from a calibrated model.
+
+    Handles custom calibrated model classes (IsotonicCalibratedModel, PlattCalibratedModel)
+    which wrap XGBoostWrapper -> xgb.Booster.
 
     Args:
         calibrated_model: The loaded calibrated model.
 
     Returns:
-        XGBClassifier instance or None if not found.
+        xgb.Booster instance or None if not found.
     """
     try:
+        # Handle custom calibrated model classes (IsotonicCalibratedModel, PlattCalibratedModel)
+        # They have a base_wrapper attribute which is XGBoostWrapper
+        if hasattr(calibrated_model, "base_wrapper"):
+            base_wrapper = calibrated_model.base_wrapper
+            if hasattr(base_wrapper, "booster") and isinstance(base_wrapper.booster, xgb.Booster):
+                return base_wrapper.booster
+
+        # Handle sklearn's CalibratedClassifierCV (if ever used)
         if (
             hasattr(calibrated_model, "calibrated_classifiers_")
             and calibrated_model.calibrated_classifiers_
         ):
             base_estimator = calibrated_model.calibrated_classifiers_[0].estimator
-            # The base_estimator might be a Pipeline; extract the XGBClassifier from it
+            # The base_estimator might be a Pipeline
             if hasattr(base_estimator, "named_steps"):
                 # It's a Pipeline; look for XGBClassifier in steps
                 for _step_name, step_estimator in base_estimator.named_steps.items():
                     if isinstance(step_estimator, xgb.XGBClassifier):
-                        return step_estimator
+                        return step_estimator.get_booster()
             elif isinstance(base_estimator, xgb.XGBClassifier):
-                return base_estimator
-    except Exception as e:
-        log.warning("Failed to extract XGBClassifier from calibrated model: %s", e)
+                return base_estimator.get_booster()
+
+        # Handle direct XGBoostWrapper
+        if hasattr(calibrated_model, "booster") and isinstance(
+            calibrated_model.booster, xgb.Booster
+        ):
+            return calibrated_model.booster
+
+    except Exception:
+        log.exception("Failed to extract xgb.Booster from calibrated model")
     return None
 
 
-def _create_shap_explainer(xgb_estimator: Any) -> Any:
+def _create_shap_explainer(xgb_booster: Any) -> Any:
     """Create SHAP TreeExplainer with proper error handling.
 
     Args:
-        xgb_estimator: The XGBClassifier to create explainer for.
+        xgb_booster: The xgb.Booster to create explainer for.
 
     Returns:
         SHAP TreeExplainer or None if creation fails.
     """
-    if xgb_estimator is None:
-        log.info("SHAP explainer not created (no XGBClassifier available)")
+    if xgb_booster is None:
+        log.info("SHAP explainer not created (no xgb.Booster available)")
         return None
 
     try:
-        explainer = shap.TreeExplainer(xgb_estimator)
+        explainer = shap.TreeExplainer(xgb_booster)
         log.info("SHAP explainer created successfully")
     except (ImportError, Exception) as e:
         if "_cext" in str(e) or "DLL load failed" in str(e):
@@ -100,7 +118,7 @@ def _create_shap_explainer(xgb_estimator: Any) -> Any:
                 e,
             )
         else:
-            log.warning("Failed to create SHAP explainer: %s", e)
+            log.exception("Failed to create SHAP explainer")
         return None
     else:
         return explainer
@@ -136,14 +154,14 @@ def _load_models() -> None:
     _model_cache["_threshold"] = get_risk_threshold()
 
     # Create SHAP explainer (may fail on Windows due to App Control)
-    # For calibrated model, extract the underlying XGBClassifier from the pipeline
-    xgb_estimator = None
+    # For calibrated model, extract the underlying xgb.Booster
+    xgb_booster = None
     if _model_cache["_xgboost_model"] is not None:
-        xgb_estimator = _model_cache["_xgboost_model"]
+        xgb_booster = _model_cache["_xgboost_model"]
     elif _model_cache["_calibrated_model"] is not None:
-        xgb_estimator = _extract_xgb_estimator(_model_cache["_calibrated_model"])
+        xgb_booster = _extract_xgb_booster(_model_cache["_calibrated_model"])
 
-    _model_cache["_shap_explainer"] = _create_shap_explainer(xgb_estimator)
+    _model_cache["_shap_explainer"] = _create_shap_explainer(xgb_booster)
 
     log.info("Models loaded successfully")
 
@@ -247,18 +265,26 @@ def predict_risk(order_id: int | str) -> RiskResult:
 
     # Fallback: use feature importance from model if SHAP unavailable
     if not top_reasons:
+        importance_dict = {}
         if xgboost_model is not None:
+            # Raw Booster
             importance_dict = xgboost_model.get_score(importance_type="gain")
-        elif calibrated_model is not None and hasattr(calibrated_model, "estimator"):
-            # Try to get importance from base estimator if available
-            importance_dict = {}
-        else:
-            importance_dict = {}
+        elif calibrated_model is not None:
+            # Try to get booster from calibrated model
+            booster = _extract_xgb_booster(calibrated_model)
+            if booster is not None:
+                importance_dict = booster.get_score(importance_type="gain")
 
-        # Map to feature names
-        for feat_name, importance in sorted(
+        # Map to feature names (importance_dict uses feature indices like "f0", "f1", etc.)
+        for feat_idx, importance in sorted(
             importance_dict.items(), key=lambda x: x[1], reverse=True
         )[:3]:
+            # Convert feature index to feature name
+            try:
+                idx = int(feat_idx.lstrip("f"))
+                feat_name = feature_names[idx] if idx < len(feature_names) else feat_idx
+            except (ValueError, IndexError):
+                feat_name = feat_idx
             top_reasons.append(
                 f"{feat_name} contributes to late delivery risk (gain: {importance:.3f})"
             )
