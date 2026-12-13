@@ -1,0 +1,2989 @@
+{
+  "generated_at": "2026-12-13T04:35:17.448011+00:00",
+  "config": {
+    "weekly_budget_usd": 50000.0,
+    "penalty_rate_base": 0.1,
+    "effectiveness_base": 1.0,
+    "fixed_fee_multiplier_base": 1.0,
+    "lookup_threshold": 0.5,
+    "bootstrap_iterations": 1000,
+    "bootstrap_confidence": 0.95
+  },
+  "auc_comparison": {
+    "model_auc": 0.7620596676726923,
+    "lookup_auc": 0.7091555197183609,
+    "train_late_rates": {
+      "First Class": 0.9560338671835152,
+      "Same Day": 0.4384876679958647,
+      "Second Class": 0.769642422768183,
+      "Standard Class": 0.3814391927774827
+    }
+  },
+  "policies": {
+    "no_action": {
+      "total_mitigation_cost_usd": 0.0,
+      "total_realized_penalty_usd": 570023.618393493,
+      "total_net_cost_usd": 570023.618393493,
+      "total_orders_flagged": 0,
+      "total_orders_mitigated": 0,
+      "total_true_positives": 0,
+      "total_false_positives": 0,
+      "total_true_negatives": 12181,
+      "total_false_negatives": 14898,
+      "weighted_recall": 0.0,
+      "weighted_false_alert_rate": 0.0,
+      "net_benefit_vs_no_action": {
+        "mean": 0.0,
+        "ci_lower": 0.0,
+        "ci_upper": 0.0
+      }
+    },
+    "always_expedite_flagged": {
+      "total_mitigation_cost_usd": 5354186.809240169,
+      "total_realized_penalty_usd": 46059.44400313536,
+      "total_net_cost_usd": 5400246.253243304,
+      "total_orders_flagged": 27079,
+      "total_orders_mitigated": 27079,
+      "total_true_positives": 14898,
+      "total_false_positives": 12181,
+      "total_true_negatives": 0,
+      "total_false_negatives": 0,
+      "weighted_recall": 1.0,
+      "weighted_false_alert_rate": 1.0,
+      "net_benefit_vs_no_action": {
+        "mean": -142088.09110154837,
+        "ci_lower": -162635.3098375731,
+        "ci_upper": -119331.94389069465
+      }
+    },
+    "lookup_flagging": {
+      "total_mitigation_cost_usd": 1876549.9375844586,
+      "total_realized_penalty_usd": 279859.3368440513,
+      "total_net_cost_usd": 2156409.27442851,
+      "total_orders_flagged": 9511,
+      "total_orders_mitigated": 9511,
+      "total_true_positives": 8036,
+      "total_false_positives": 1475,
+      "total_true_negatives": 10706,
+      "total_false_negatives": 6862,
+      "weighted_recall": 0.5394012619143509,
+      "weighted_false_alert_rate": 0.1210902224776291,
+      "net_benefit_vs_no_action": {
+        "mean": -46731.95757653382,
+        "ci_lower": -53539.71733590558,
+        "ci_upper": -38963.261169750614
+      }
+    },
+    "model_flagging_fixed": {
+      "total_mitigation_cost_usd": 987439.5459838549,
+      "total_realized_penalty_usd": 458497.4082905397,
+      "total_net_cost_usd": 1445936.9542743948,
+      "total_orders_flagged": 5025,
+      "total_orders_mitigated": 5025,
+      "total_true_positives": 4735,
+      "total_false_positives": 290,
+      "total_true_negatives": 11891,
+      "total_false_negatives": 10163,
+      "weighted_recall": 0.31782789636192776,
+      "weighted_false_alert_rate": 0.02380756916509318,
+      "net_benefit_vs_no_action": {
+        "mean": -25816.249949092417,
+        "ci_lower": -29727.961114093425,
+        "ci_upper": -21395.37325037894
+      }
+    },
+    "full_system": {
+      "total_mitigation_cost_usd": 6700.0,
+      "total_realized_penalty_usd": 557463.731400086,
+      "total_net_cost_usd": 564163.731400086,
+      "total_orders_flagged": 5025,
+      "total_orders_mitigated": 134,
+      "total_true_positives": 4735,
+      "total_false_positives": 290,
+      "total_true_negatives": 11891,
+      "total_false_negatives": 10163,
+      "weighted_recall": 0.31782789636192776,
+      "weighted_false_alert_rate": 0.02380756916509318,
+      "net_benefit_vs_no_action": {
+        "mean": 166.22867692336132,
+        "ci_lower": 9.950622841763096,
+        "ci_upper": 457.9641510938213
+      }
+    },
+    "oracle": {
+      "total_mitigation_cost_usd": 52800.0,
+      "total_realized_penalty_usd": 463014.0366280088,
+      "total_net_cost_usd": 515814.0366280088,
+      "total_orders_flagged": 14898,
+      "total_orders_mitigated": 1056,
+      "total_true_positives": 14898,
+      "total_false_positives": 0,
+      "total_true_negatives": 12181,
+      "total_false_negatives": 0,
+      "weighted_recall": 1.0,
+      "weighted_false_alert_rate": 0.0,
+      "net_benefit_vs_no_action": {
+        "mean": 1556.449105133586,
+        "ci_lower": 503.01104360780914,
+        "ci_upper": 3431.591183509587
+      }
+    }
+  },
+  "dominance_warnings": [],
+  "sensitivity_analysis": [
+    {
+      "penalty_rate": 0.05,
+      "effectiveness": 0.5,
+      "fixed_fee_multiplier": 0.1,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 285011.80919673026,
+        "always_expedite_flagged": 1787385.8473610086,
+        "lookup_flagging": 772218.8521750973,
+        "model_flagging_fixed": 538858.594764753,
+        "full_system": 255675.3359529806,
+        "oracle": 199144.94347064145
+      }
+    },
+    {
+      "penalty_rate": 0.05,
+      "effectiveness": 0.5,
+      "fixed_fee_multiplier": 0.25,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 285011.80919673026,
+        "always_expedite_flagged": 2396663.3473610803,
+        "lookup_flagging": 986216.3521750564,
+        "model_flagging_fixed": 651921.0947647521,
+        "full_system": 274690.48962239997,
+        "oracle": 260237.335134038
+      }
+    },
+    {
+      "penalty_rate": 0.05,
+      "effectiveness": 0.5,
+      "fixed_fee_multiplier": 1.0,
+      "best_policy": "no_action",
+      "policy_costs": {
+        "no_action": 285011.80919673026,
+        "always_expedite_flagged": 5443050.847361291,
+        "lookup_flagging": 2056203.8521751338,
+        "model_flagging_fixed": 1217233.5947647188,
+        "full_system": 287169.14407008915,
+        "oracle": 285984.4378200891
+      }
+    },
+    {
+      "penalty_rate": 0.05,
+      "effectiveness": 1.0,
+      "fixed_fee_multiplier": 0.1,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 285011.80919673026,
+        "always_expedite_flagged": 1721551.5312416998,
+        "lookup_flagging": 732494.606006451,
+        "model_flagging_fixed": 538313.2501291133,
+        "full_system": 248704.382089344,
+        "oracle": 119302.87475938356
+      }
+    },
+    {
+      "penalty_rate": 0.05,
+      "effectiveness": 1.0,
+      "fixed_fee_multiplier": 0.25,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 285011.80919673026,
+        "always_expedite_flagged": 2330829.0312417713,
+        "lookup_flagging": 946492.10600641,
+        "model_flagging_fixed": 651375.7501291124,
+        "full_system": 270017.9586575347,
+        "oracle": 218499.57733260194
+      }
+    },
+    {
+      "penalty_rate": 0.05,
+      "effectiveness": 1.0,
+      "fixed_fee_multiplier": 1.0,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 285011.80919673026,
+        "always_expedite_flagged": 5377216.531241982,
+        "lookup_flagging": 2016479.6060064873,
+        "model_flagging_fixed": 1216688.250129079,
+        "full_system": 286153.68157008913,
+        "oracle": 280805.5790700891
+      }
+    },
+    {
+      "penalty_rate": 0.05,
+      "effectiveness": 1.5,
+      "fixed_fee_multiplier": 0.1,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 285011.80919673026,
+        "always_expedite_flagged": 1700632.2727877065,
+        "lookup_flagging": 711575.3475524588,
+        "model_flagging_fixed": 538038.608224267,
+        "full_system": 247808.22694210082,
+        "oracle": 97355.96232938496
+      }
+    },
+    {
+      "penalty_rate": 0.05,
+      "effectiveness": 1.5,
+      "fixed_fee_multiplier": 0.25,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 285011.80919673026,
+        "always_expedite_flagged": 2309909.7727877777,
+        "lookup_flagging": 925572.8475524178,
+        "model_flagging_fixed": 651101.108224266,
+        "full_system": 269121.80351029156,
+        "oracle": 202383.23758155692
+      }
+    },
+    {
+      "penalty_rate": 0.05,
+      "effectiveness": 1.5,
+      "fixed_fee_multiplier": 1.0,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 285011.80919673026,
+        "always_expedite_flagged": 5356297.272787989,
+        "lookup_flagging": 1995560.347552495,
+        "model_flagging_fixed": 1216413.6082242327,
+        "full_system": 285703.1059261517,
+        "oracle": 278324.07842615165
+      }
+    },
+    {
+      "penalty_rate": 0.1,
+      "effectiveness": 0.5,
+      "fixed_fee_multiplier": 0.1,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 570023.6183934605,
+        "always_expedite_flagged": 1876249.885481885,
+        "lookup_flagging": 951872.7667657679,
+        "model_flagging_fixed": 768652.6435456527,
+        "full_system": 490142.42616069986,
+        "oracle": 338756.1038267958
+      }
+    },
+    {
+      "penalty_rate": 0.1,
+      "effectiveness": 0.5,
+      "fixed_fee_multiplier": 0.25,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 570023.6183934605,
+        "always_expedite_flagged": 2485527.3854819564,
+        "lookup_flagging": 1165870.266765727,
+        "model_flagging_fixed": 881715.1435456518,
+        "full_system": 520299.7210952414,
+        "oracle": 466397.2716106743
+      }
+    },
+    {
+      "penalty_rate": 0.1,
+      "effectiveness": 0.5,
+      "fixed_fee_multiplier": 1.0,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 570023.6183934605,
+        "always_expedite_flagged": 5531914.885482168,
+        "lookup_flagging": 2235857.7667658045,
+        "model_flagging_fixed": 1447027.6435456185,
+        "full_system": 567568.5381401783,
+        "oracle": 556059.9631401781
+      }
+    },
+    {
+      "penalty_rate": 0.1,
+      "effectiveness": 1.0,
+      "fixed_fee_multiplier": 0.1,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 570023.6183934605,
+        "always_expedite_flagged": 1744581.2532432675,
+        "lookup_flagging": 872424.2744284752,
+        "model_flagging_fixed": 767561.9542743734,
+        "full_system": 475893.99498926586,
+        "oracle": 188157.4438464403
+      }
+    },
+    {
+      "penalty_rate": 0.1,
+      "effectiveness": 1.0,
+      "fixed_fee_multiplier": 0.25,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 570023.6183934605,
+        "always_expedite_flagged": 2353858.753243339,
+        "lookup_flagging": 1086421.7744284342,
+        "model_flagging_fixed": 880624.4542743724,
+        "full_system": 507237.76446242817,
+        "oracle": 387505.89836432453
+      }
+    },
+    {
+      "penalty_rate": 0.1,
+      "effectiveness": 1.0,
+      "fixed_fee_multiplier": 1.0,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 570023.6183934605,
+        "always_expedite_flagged": 5400246.25324355,
+        "lookup_flagging": 2156409.2744285115,
+        "model_flagging_fixed": 1445936.9542743391,
+        "full_system": 564854.8687670622,
+        "oracle": 514475.49199127423
+      }
+    },
+    {
+      "penalty_rate": 0.1,
+      "effectiveness": 1.5,
+      "fixed_fee_multiplier": 0.1,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 570023.6183934605,
+        "always_expedite_flagged": 1702742.7363352806,
+        "lookup_flagging": 830585.7575204908,
+        "model_flagging_fixed": 767012.6704646808,
+        "full_system": 473878.2883609804,
+        "oracle": 144209.5490005992
+      }
+    },
+    {
+      "penalty_rate": 0.1,
+      "effectiveness": 1.5,
+      "fixed_fee_multiplier": 0.25,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 570023.6183934605,
+        "always_expedite_flagged": 2312020.236335352,
+        "lookup_flagging": 1044583.2575204498,
+        "model_flagging_fixed": 880075.1704646797,
+        "full_system": 505310.0591679419,
+        "oracle": 354839.56891311385
+      }
+    },
+    {
+      "penalty_rate": 0.1,
+      "effectiveness": 1.5,
+      "fixed_fee_multiplier": 1.0,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 570023.6183934605,
+        "always_expedite_flagged": 5358407.736335563,
+        "lookup_flagging": 2114570.757520527,
+        "model_flagging_fixed": 1445387.6704646465,
+        "full_system": 564777.9765673882,
+        "oracle": 497342.3836745863
+      }
+    },
+    {
+      "penalty_rate": 0.25,
+      "effectiveness": 0.5,
+      "fixed_fee_multiplier": 0.1,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 1425059.0459837103,
+        "always_expedite_flagged": 2142841.999844521,
+        "lookup_flagging": 1490834.5105378074,
+        "model_flagging_fixed": 1458034.7898883973,
+        "full_system": 1190984.2607244772,
+        "oracle": 771949.1270669884
+      }
+    },
+    {
+      "penalty_rate": 0.25,
+      "effectiveness": 0.5,
+      "fixed_fee_multiplier": 0.25,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 1425059.0459837103,
+        "always_expedite_flagged": 2752119.4998445925,
+        "lookup_flagging": 1704832.0105377664,
+        "model_flagging_fixed": 1571097.2898883964,
+        "full_system": 1228365.2430044129,
+        "oracle": 1091103.4290126557
+      }
+    },
+    {
+      "penalty_rate": 0.25,
+      "effectiveness": 0.5,
+      "fixed_fee_multiplier": 1.0,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 1425059.0459837103,
+        "always_expedite_flagged": 5798506.9998448035,
+        "lookup_flagging": 2774819.5105378437,
+        "model_flagging_fixed": 2136409.7898883633,
+        "full_system": 1366367.3105346812,
+        "oracle": 1321902.5129353337
+      }
+    },
+    {
+      "penalty_rate": 0.25,
+      "effectiveness": 1.0,
+      "fixed_fee_multiplier": 0.1,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 1425059.0459837103,
+        "always_expedite_flagged": 1813670.4192479711,
+        "lookup_flagging": 1292213.2796945646,
+        "model_flagging_fixed": 1455308.0667101995,
+        "full_system": 1153866.137291134,
+        "oracle": 394842.4210579558
+      }
+    },
+    {
+      "penalty_rate": 0.25,
+      "effectiveness": 1.0,
+      "fixed_fee_multiplier": 0.25,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 1425059.0459837103,
+        "always_expedite_flagged": 2422947.9192480426,
+        "lookup_flagging": 1506210.7796945237,
+        "model_flagging_fixed": 1568370.5667101985,
+        "full_system": 1193628.8190908614,
+        "oracle": 893467.1351726113
+      }
+    },
+    {
+      "penalty_rate": 0.25,
+      "effectiveness": 1.0,
+      "fixed_fee_multiplier": 1.0,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 1425059.0459837103,
+        "always_expedite_flagged": 5469335.419248254,
+        "lookup_flagging": 2576198.279694601,
+        "model_flagging_fixed": 2133683.0667101652,
+        "full_system": 1352747.642970842,
+        "oracle": 1212059.9674781815
+      }
+    },
+    {
+      "penalty_rate": 0.25,
+      "effectiveness": 1.5,
+      "fixed_fee_multiplier": 0.1,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 1425059.0459837103,
+        "always_expedite_flagged": 1709074.126978003,
+        "lookup_flagging": 1187616.987424587,
+        "model_flagging_fixed": 1453934.8571859668,
+        "full_system": 1149022.3878697914,
+        "oracle": 286259.1734093128
+      }
+    },
+    {
+      "penalty_rate": 0.25,
+      "effectiveness": 1.5,
+      "fixed_fee_multiplier": 0.25,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 1425059.0459837103,
+        "always_expedite_flagged": 2318351.6269780747,
+        "lookup_flagging": 1401614.487424546,
+        "model_flagging_fixed": 1566997.3571859659,
+        "full_system": 1189249.5557745125,
+        "oracle": 812208.5629077863
+      }
+    },
+    {
+      "penalty_rate": 0.25,
+      "effectiveness": 1.5,
+      "fixed_fee_multiplier": 1.0,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 1425059.0459837103,
+        "always_expedite_flagged": 5364739.126978286,
+        "lookup_flagging": 2471601.987424623,
+        "model_flagging_fixed": 2132309.857185933,
+        "full_system": 1349546.2721704794,
+        "oracle": 1169227.1966864644
+      }
+    },
+    {
+      "penalty_rate": 0.5,
+      "effectiveness": 0.5,
+      "fixed_fee_multiplier": 0.1,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 2850118.0919674207,
+        "always_expedite_flagged": 2587162.1904489095,
+        "lookup_flagging": 2389104.0834911875,
+        "model_flagging_fixed": 2607005.0337929414,
+        "full_system": 2351028.326838955,
+        "oracle": 1493937.4991339766
+      }
+    },
+    {
+      "penalty_rate": 0.5,
+      "effectiveness": 0.5,
+      "fixed_fee_multiplier": 0.25,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 2850118.0919674207,
+        "always_expedite_flagged": 3196439.690448981,
+        "lookup_flagging": 2603101.5834911466,
+        "model_flagging_fixed": 2720067.5337929404,
+        "full_system": 2406803.5797588257,
+        "oracle": 2132278.367501492
+      }
+    },
+    {
+      "penalty_rate": 0.5,
+      "effectiveness": 0.5,
+      "fixed_fee_multiplier": 1.0,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 2850118.0919674207,
+        "always_expedite_flagged": 6242827.190449192,
+        "lookup_flagging": 3673089.083491224,
+        "model_flagging_fixed": 3285380.0337929074,
+        "full_system": 2683314.8361978163,
+        "oracle": 2594385.6677230694
+      }
+    },
+    {
+      "penalty_rate": 0.5,
+      "effectiveness": 1.0,
+      "fixed_fee_multiplier": 0.1,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 2850118.0919674207,
+        "always_expedite_flagged": 1928819.02925581,
+        "lookup_flagging": 1991861.6218047028,
+        "model_flagging_fixed": 2601551.5874365456,
+        "full_system": 2276793.2577500185,
+        "oracle": 740942.5812216719
+      }
+    },
+    {
+      "penalty_rate": 0.5,
+      "effectiveness": 1.0,
+      "fixed_fee_multiplier": 0.25,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 2850118.0919674207,
+        "always_expedite_flagged": 2538096.5292558814,
+        "lookup_flagging": 2205859.121804662,
+        "model_flagging_fixed": 2714614.0874365447,
+        "full_system": 2337330.7319317227,
+        "oracle": 1735384.6690187117
+      }
+    },
+    {
+      "penalty_rate": 0.5,
+      "effectiveness": 1.0,
+      "fixed_fee_multiplier": 1.0,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 2850118.0919674207,
+        "always_expedite_flagged": 5584484.029256092,
+        "lookup_flagging": 3275846.6218047393,
+        "model_flagging_fixed": 3279926.587436511,
+        "full_system": 2656075.636390333,
+        "oracle": 2374700.759956363
+      }
+    },
+    {
+      "penalty_rate": 0.5,
+      "effectiveness": 1.5,
+      "fixed_fee_multiplier": 0.1,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 2850118.0919674207,
+        "always_expedite_flagged": 1719626.4447158736,
+        "lookup_flagging": 1782669.037264747,
+        "model_flagging_fixed": 2598805.1683880803,
+        "full_system": 2273192.346518645,
+        "oracle": 525265.1535172939
+      }
+    },
+    {
+      "penalty_rate": 0.5,
+      "effectiveness": 1.5,
+      "fixed_fee_multiplier": 0.25,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 2850118.0919674207,
+        "always_expedite_flagged": 2328903.944715945,
+        "lookup_flagging": 1996666.537264706,
+        "model_flagging_fixed": 2711867.6683880794,
+        "full_system": 2328572.205299025,
+        "oracle": 1574490.2195655727
+      }
+    },
+    {
+      "penalty_rate": 0.5,
+      "effectiveness": 1.5,
+      "fixed_fee_multiplier": 1.0,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 2850118.0919674207,
+        "always_expedite_flagged": 5375291.444716156,
+        "lookup_flagging": 3066654.0372647834,
+        "model_flagging_fixed": 3277180.1683880463,
+        "full_system": 2649673.030316618,
+        "oracle": 2289035.2183729284
+      }
+    },
+    {
+      "penalty_rate": 1.0,
+      "effectiveness": 0.5,
+      "fixed_fee_multiplier": 0.1,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 5700236.183934841,
+        "always_expedite_flagged": 3475802.5716576865,
+        "lookup_flagging": 4185643.229397949,
+        "model_flagging_fixed": 4904945.52160203,
+        "full_system": 4669125.245431593,
+        "oracle": 2937914.2432679534
+      }
+    },
+    {
+      "penalty_rate": 1.0,
+      "effectiveness": 0.5,
+      "fixed_fee_multiplier": 0.25,
+      "best_policy": "always_expedite_flagged",
+      "policy_costs": {
+        "no_action": 5700236.183934841,
+        "always_expedite_flagged": 4085080.071657758,
+        "lookup_flagging": 4399640.729397908,
+        "model_flagging_fixed": 5018008.021602029,
+        "full_system": 4763680.253267651,
+        "oracle": 4214629.828752985
+      }
+    },
+    {
+      "penalty_rate": 1.0,
+      "effectiveness": 0.5,
+      "fixed_fee_multiplier": 1.0,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 5700236.183934841,
+        "always_expedite_flagged": 7131467.571657969,
+        "lookup_flagging": 5469628.229397985,
+        "model_flagging_fixed": 5583320.521601995,
+        "full_system": 5317210.497395633,
+        "oracle": 5139352.038844097
+      }
+    },
+    {
+      "penalty_rate": 1.0,
+      "effectiveness": 1.0,
+      "fixed_fee_multiplier": 0.1,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 5700236.183934841,
+        "always_expedite_flagged": 2159116.249271488,
+        "lookup_flagging": 3391158.306024979,
+        "model_flagging_fixed": 4894038.628889238,
+        "full_system": 4521381.352484687,
+        "oracle": 1429487.2839112903
+      }
+    },
+    {
+      "penalty_rate": 1.0,
+      "effectiveness": 1.0,
+      "fixed_fee_multiplier": 0.25,
+      "best_policy": "always_expedite_flagged",
+      "policy_costs": {
+        "no_action": 5700236.183934841,
+        "always_expedite_flagged": 2768393.749271559,
+        "lookup_flagging": 3605155.806024938,
+        "model_flagging_fixed": 5007101.128889237,
+        "full_system": 4624734.557613445,
+        "oracle": 3421923.5333228093
+      }
+    },
+    {
+      "penalty_rate": 1.0,
+      "effectiveness": 1.0,
+      "fixed_fee_multiplier": 1.0,
+      "best_policy": "lookup_flagging",
+      "policy_costs": {
+        "no_action": 5700236.183934841,
+        "always_expedite_flagged": 5814781.24927177,
+        "lookup_flagging": 4675143.306025015,
+        "model_flagging_fixed": 5572413.628889204,
+        "full_system": 5262731.962667288,
+        "oracle": 4699982.344912726
+      }
+    },
+    {
+      "penalty_rate": 1.0,
+      "effectiveness": 1.5,
+      "fixed_fee_multiplier": 0.1,
+      "best_policy": "oracle",
+      "policy_costs": {
+        "no_action": 5700236.183934841,
+        "always_expedite_flagged": 1740731.080191615,
+        "lookup_flagging": 2972773.1369450674,
+        "model_flagging_fixed": 4888545.790792308,
+        "full_system": 4520659.64303729,
+        "oracle": 1000569.2813935222
+      }
+    },
+    {
+      "penalty_rate": 1.0,
+      "effectiveness": 1.5,
+      "fixed_fee_multiplier": 0.25,
+      "best_policy": "always_expedite_flagged",
+      "policy_costs": {
+        "no_action": 5700236.183934841,
+        "always_expedite_flagged": 2350008.5801916863,
+        "lookup_flagging": 3186770.6369450265,
+        "model_flagging_fixed": 5001608.290792307,
+        "full_system": 4607217.50434805,
+        "oracle": 3099053.5328811454
+      }
+    },
+    {
+      "penalty_rate": 1.0,
+      "effectiveness": 1.5,
+      "fixed_fee_multiplier": 1.0,
+      "best_policy": "lookup_flagging",
+      "policy_costs": {
+        "no_action": 5700236.183934841,
+        "always_expedite_flagged": 5396396.080191897,
+        "lookup_flagging": 4256758.136945104,
+        "model_flagging_fixed": 5566920.790792273,
+        "full_system": 5249926.750519858,
+        "oracle": 4528651.261745857
+      }
+    },
+    {
+      "penalty_rate": 2.0,
+      "effectiveness": 0.5,
+      "fixed_fee_multiplier": 0.1,
+      "best_policy": "always_expedite_flagged",
+      "policy_costs": {
+        "no_action": 11400472.367869683,
+        "always_expedite_flagged": 5253083.334075241,
+        "lookup_flagging": 7778721.521211471,
+        "model_flagging_fixed": 9500826.497220205,
+        "full_system": 9297119.954052292,
+        "oracle": 5825867.731535907
+      }
+    },
+    {
+      "penalty_rate": 2.0,
+      "effectiveness": 0.5,
+      "fixed_fee_multiplier": 0.25,
+      "best_policy": "always_expedite_flagged",
+      "policy_costs": {
+        "no_action": 11400472.367869683,
+        "always_expedite_flagged": 5862360.834075313,
+        "lookup_flagging": 7992719.02121143,
+        "model_flagging_fixed": 9613888.997220205,
+        "full_system": 9477433.600285303,
+        "oracle": 8379332.751255971
+      }
+    },
+    {
+      "penalty_rate": 2.0,
+      "effectiveness": 0.5,
+      "fixed_fee_multiplier": 1.0,
+      "best_policy": "always_expedite_flagged",
+      "policy_costs": {
+        "no_action": 11400472.367869683,
+        "always_expedite_flagged": 8908748.334075524,
+        "lookup_flagging": 9062706.521211507,
+        "model_flagging_fixed": 10179201.497220172,
+        "full_system": 10585001.819791265,
+        "oracle": 10229285.145892277
+      }
+    },
+    {
+      "penalty_rate": 2.0,
+      "effectiveness": 1.0,
+      "fixed_fee_multiplier": 0.1,
+      "best_policy": "always_expedite_flagged",
+      "policy_costs": {
+        "no_action": 11400472.367869683,
+        "always_expedite_flagged": 2619710.689302843,
+        "lookup_flagging": 6189751.6744655315,
+        "model_flagging_fixed": 9479012.711794622,
+        "full_system": 9009543.866668675,
+        "oracle": 2813887.789245622
+      }
+    },
+    {
+      "penalty_rate": 2.0,
+      "effectiveness": 1.0,
+      "fixed_fee_multiplier": 0.25,
+      "best_policy": "always_expedite_flagged",
+      "policy_costs": {
+        "no_action": 11400472.367869683,
+        "always_expedite_flagged": 3228988.1893029143,
+        "lookup_flagging": 6403749.1744654905,
+        "model_flagging_fixed": 9592075.211794622,
+        "full_system": 9199542.20897689,
+        "oracle": 6793920.160395619
+      }
+    },
+    {
+      "penalty_rate": 2.0,
+      "effectiveness": 1.0,
+      "fixed_fee_multiplier": 1.0,
+      "best_policy": "always_expedite_flagged",
+      "policy_costs": {
+        "no_action": 11400472.367869683,
+        "always_expedite_flagged": 6275375.689303125,
+        "lookup_flagging": 7473736.674465567,
+        "model_flagging_fixed": 10157387.711794589,
+        "full_system": 10476044.750334576,
+        "oracle": 9350545.514825452
+      }
+    },
+    {
+      "penalty_rate": 2.0,
+      "effectiveness": 1.5,
+      "fixed_fee_multiplier": 0.1,
+      "best_policy": "always_expedite_flagged",
+      "policy_costs": {
+        "no_action": 11400472.367869683,
+        "always_expedite_flagged": 1782940.3511430975,
+        "lookup_flagging": 5352981.336305708,
+        "model_flagging_fixed": 9468027.035600761,
+        "full_system": 9015594.23607458,
+        "oracle": 1951177.8077870444
+      }
+    },
+    {
+      "penalty_rate": 2.0,
+      "effectiveness": 1.5,
+      "fixed_fee_multiplier": 0.25,
+      "best_policy": "always_expedite_flagged",
+      "policy_costs": {
+        "no_action": 11400472.367869683,
+        "always_expedite_flagged": 2392217.851143169,
+        "lookup_flagging": 5566978.836305667,
+        "model_flagging_fixed": 9581089.535600761,
+        "full_system": 9164508.1024461,
+        "oracle": 6148180.159512291
+      }
+    },
+    {
+      "penalty_rate": 2.0,
+      "effectiveness": 1.5,
+      "fixed_fee_multiplier": 1.0,
+      "best_policy": "always_expedite_flagged",
+      "policy_costs": {
+        "no_action": 11400472.367869683,
+        "always_expedite_flagged": 5438605.35114338,
+        "lookup_flagging": 6636966.336305745,
+        "model_flagging_fixed": 10146402.035600727,
+        "full_system": 10450434.326039715,
+        "oracle": 9007883.348491713
+      }
+    }
+  ],
+  "break_even_analysis": [
+    {
+      "effectiveness": 0.5,
+      "fixed_fee_multiplier": 0.1,
+      "break_even_penalty_rate": 0.05,
+      "full_system_beats_no_action": true
+    },
+    {
+      "effectiveness": 0.5,
+      "fixed_fee_multiplier": 0.25,
+      "break_even_penalty_rate": 0.05,
+      "full_system_beats_no_action": true
+    },
+    {
+      "effectiveness": 0.5,
+      "fixed_fee_multiplier": 1.0,
+      "break_even_penalty_rate": 0.1,
+      "full_system_beats_no_action": true
+    },
+    {
+      "effectiveness": 1.0,
+      "fixed_fee_multiplier": 0.1,
+      "break_even_penalty_rate": 0.05,
+      "full_system_beats_no_action": true
+    },
+    {
+      "effectiveness": 1.0,
+      "fixed_fee_multiplier": 0.25,
+      "break_even_penalty_rate": 0.05,
+      "full_system_beats_no_action": true
+    },
+    {
+      "effectiveness": 1.0,
+      "fixed_fee_multiplier": 1.0,
+      "break_even_penalty_rate": 0.1,
+      "full_system_beats_no_action": true
+    },
+    {
+      "effectiveness": 1.5,
+      "fixed_fee_multiplier": 0.1,
+      "break_even_penalty_rate": 0.05,
+      "full_system_beats_no_action": true
+    },
+    {
+      "effectiveness": 1.5,
+      "fixed_fee_multiplier": 0.25,
+      "break_even_penalty_rate": 0.05,
+      "full_system_beats_no_action": true
+    },
+    {
+      "effectiveness": 1.5,
+      "fixed_fee_multiplier": 1.0,
+      "break_even_penalty_rate": 0.1,
+      "full_system_beats_no_action": true
+    }
+  ],
+  "weekly_batch_summary": [
+    {
+      "week_start": "2017-06-13T00:00:00",
+      "num_orders": 867,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 15485.665341420026,
+          "net_total_cost_usd": 15485.665341420026,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 165938.74473536812,
+          "realized_penalty_usd": 875.6708216682999,
+          "net_total_cost_usd": 166814.4155570364,
+          "orders_flagged": 867,
+          "orders_mitigated": 867,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 51482.6982286001,
+          "realized_penalty_usd": 9310.115013138293,
+          "net_total_cost_usd": 60792.81324173839,
+          "orders_flagged": 267,
+          "orders_mitigated": 267,
+          "recall": 0.42650103519668736,
+          "false_alert_rate": 0.15885416666666666
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 26594.800125920025,
+          "realized_penalty_usd": 12731.251283100013,
+          "net_total_cost_usd": 39326.05140902004,
+          "orders_flagged": 138,
+          "orders_mitigated": 138,
+          "recall": 0.2732919254658385,
+          "false_alert_rate": 0.015625
+        },
+        "full_system": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 15485.665341420026,
+          "net_total_cost_usd": 15485.665341420026,
+          "orders_flagged": 138,
+          "orders_mitigated": 0,
+          "recall": 0.2732919254658385,
+          "false_alert_rate": 0.015625
+        },
+        "oracle": {
+          "mitigation_cost_usd": 950.0,
+          "realized_penalty_usd": 14200.347522459022,
+          "net_total_cost_usd": 15150.347522459022,
+          "orders_flagged": 483,
+          "orders_mitigated": 19,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-06-20T00:00:00",
+      "num_orders": 1214,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 21310.795434560056,
+          "net_total_cost_usd": 21310.795434560056,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 233926.937025444,
+          "realized_penalty_usd": 1553.1950294162002,
+          "net_total_cost_usd": 235480.1320548602,
+          "orders_flagged": 1214,
+          "orders_mitigated": 1214,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 75015.96834358011,
+          "realized_penalty_usd": 11536.972233704217,
+          "net_total_cost_usd": 86552.94057728433,
+          "orders_flagged": 392,
+          "orders_mitigated": 392,
+          "recall": 0.5064724919093851,
+          "false_alert_rate": 0.1325503355704698
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 41703.05819177606,
+          "realized_penalty_usd": 16955.359393311624,
+          "net_total_cost_usd": 58658.41758508768,
+          "orders_flagged": 217,
+          "orders_mitigated": 217,
+          "recall": 0.3300970873786408,
+          "false_alert_rate": 0.02181208053691275
+        },
+        "full_system": {
+          "mitigation_cost_usd": 150.0,
+          "realized_penalty_usd": 21310.795434560056,
+          "net_total_cost_usd": 21460.795434560056,
+          "orders_flagged": 217,
+          "orders_mitigated": 3,
+          "recall": 0.3300970873786408,
+          "false_alert_rate": 0.02181208053691275
+        },
+        "oracle": {
+          "mitigation_cost_usd": 1150.0,
+          "realized_penalty_usd": 19764.890395468054,
+          "net_total_cost_usd": 20914.890395468054,
+          "orders_flagged": 618,
+          "orders_mitigated": 23,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-06-27T00:00:00",
+      "num_orders": 1197,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 21374.584382108056,
+          "net_total_cost_usd": 21374.584382108056,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 229314.78093709986,
+          "realized_penalty_usd": 1233.1647694991002,
+          "net_total_cost_usd": 230547.94570659896,
+          "orders_flagged": 1197,
+          "orders_mitigated": 1197,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 82070.29830494814,
+          "realized_penalty_usd": 10284.3749373411,
+          "net_total_cost_usd": 92354.67324228924,
+          "orders_flagged": 431,
+          "orders_mitigated": 431,
+          "recall": 0.5473372781065089,
+          "false_alert_rate": 0.11708253358925144
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 42022.29015974006,
+          "realized_penalty_usd": 16924.569903329117,
+          "net_total_cost_usd": 58946.86006306918,
+          "orders_flagged": 220,
+          "orders_mitigated": 220,
+          "recall": 0.30029585798816566,
+          "false_alert_rate": 0.03262955854126679
+        },
+        "full_system": {
+          "mitigation_cost_usd": 100.0,
+          "realized_penalty_usd": 21203.597677700054,
+          "net_total_cost_usd": 21303.597677700054,
+          "orders_flagged": 220,
+          "orders_mitigated": 2,
+          "recall": 0.30029585798816566,
+          "false_alert_rate": 0.03262955854126679
+        },
+        "oracle": {
+          "mitigation_cost_usd": 1250.0,
+          "realized_penalty_usd": 19687.719053063043,
+          "net_total_cost_usd": 20937.719053063043,
+          "orders_flagged": 676,
+          "orders_mitigated": 25,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-07-04T00:00:00",
+      "num_orders": 1170,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 22853.38242722107,
+          "net_total_cost_usd": 22853.38242722107,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 224173.2829367779,
+          "realized_penalty_usd": 2207.6928883186492,
+          "net_total_cost_usd": 226380.97582509654,
+          "orders_flagged": 1170,
+          "orders_mitigated": 1170,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 92742.5143954542,
+          "realized_penalty_usd": 9443.435019070657,
+          "net_total_cost_usd": 102185.94941452486,
+          "orders_flagged": 486,
+          "orders_mitigated": 486,
+          "recall": 0.6138328530259366,
+          "false_alert_rate": 0.12605042016806722
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 47505.74418500807,
+          "realized_penalty_usd": 18218.37834009301,
+          "net_total_cost_usd": 65724.12252510109,
+          "orders_flagged": 250,
+          "orders_mitigated": 250,
+          "recall": 0.33285302593659943,
+          "false_alert_rate": 0.03991596638655462
+        },
+        "full_system": {
+          "mitigation_cost_usd": 50.0,
+          "realized_penalty_usd": 22853.38242722107,
+          "net_total_cost_usd": 22903.38242722107,
+          "orders_flagged": 250,
+          "orders_mitigated": 1,
+          "recall": 0.33285302593659943,
+          "false_alert_rate": 0.03991596638655462
+        },
+        "oracle": {
+          "mitigation_cost_usd": 1600.0,
+          "realized_penalty_usd": 20675.539093391064,
+          "net_total_cost_usd": 22275.539093391064,
+          "orders_flagged": 694,
+          "orders_mitigated": 32,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-07-11T00:00:00",
+      "num_orders": 1188,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 21355.801408979063,
+          "net_total_cost_usd": 21355.801408979063,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 226912.276921114,
+          "realized_penalty_usd": 1334.8739775126003,
+          "net_total_cost_usd": 228247.1508986266,
+          "orders_flagged": 1188,
+          "orders_mitigated": 1188,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 74474.97829909013,
+          "realized_penalty_usd": 10868.1191482706,
+          "net_total_cost_usd": 85343.09744736073,
+          "orders_flagged": 392,
+          "orders_mitigated": 392,
+          "recall": 0.5388127853881278,
+          "false_alert_rate": 0.07156308851224105
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 45271.674173868094,
+          "realized_penalty_usd": 16883.932327803013,
+          "net_total_cost_usd": 62155.60650167111,
+          "orders_flagged": 238,
+          "orders_mitigated": 238,
+          "recall": 0.3409436834094368,
+          "false_alert_rate": 0.026365348399246705
+        },
+        "full_system": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 21355.801408979063,
+          "net_total_cost_usd": 21355.801408979063,
+          "orders_flagged": 238,
+          "orders_mitigated": 0,
+          "recall": 0.3409436834094368,
+          "false_alert_rate": 0.026365348399246705
+        },
+        "oracle": {
+          "mitigation_cost_usd": 1050.0,
+          "realized_penalty_usd": 19863.894969127054,
+          "net_total_cost_usd": 20913.894969127054,
+          "orders_flagged": 657,
+          "orders_mitigated": 21,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-07-18T00:00:00",
+      "num_orders": 1243,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 22789.287451124062,
+          "net_total_cost_usd": 22789.287451124062,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 238201.56099027,
+          "realized_penalty_usd": 2172.990741206499,
+          "net_total_cost_usd": 240374.5517314765,
+          "orders_flagged": 1243,
+          "orders_mitigated": 1243,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 77594.64632134013,
+          "realized_penalty_usd": 11882.566937724514,
+          "net_total_cost_usd": 89477.21325906465,
+          "orders_flagged": 405,
+          "orders_mitigated": 405,
+          "recall": 0.48208955223880595,
+          "false_alert_rate": 0.1431064572425829
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 42911.966169836065,
+          "realized_penalty_usd": 18264.295369626012,
+          "net_total_cost_usd": 61176.26153946208,
+          "orders_flagged": 224,
+          "orders_mitigated": 224,
+          "recall": 0.3253731343283582,
+          "false_alert_rate": 0.010471204188481676
+        },
+        "full_system": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 22789.287451124062,
+          "net_total_cost_usd": 22789.287451124062,
+          "orders_flagged": 224,
+          "orders_mitigated": 0,
+          "recall": 0.3253731343283582,
+          "false_alert_rate": 0.010471204188481676
+        },
+        "oracle": {
+          "mitigation_cost_usd": 1600.0,
+          "realized_penalty_usd": 20625.925607473066,
+          "net_total_cost_usd": 22225.925607473066,
+          "orders_flagged": 670,
+          "orders_mitigated": 32,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-07-25T00:00:00",
+      "num_orders": 1149,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 18139.41434098604,
+          "net_total_cost_usd": 18139.41434098604,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 220152.87288060802,
+          "realized_penalty_usd": 1145.2705244347999,
+          "net_total_cost_usd": 221298.14340504282,
+          "orders_flagged": 1149,
+          "orders_mitigated": 1149,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 73464.41828648014,
+          "realized_penalty_usd": 9233.833673820793,
+          "net_total_cost_usd": 82698.25196030093,
+          "orders_flagged": 384,
+          "orders_mitigated": 384,
+          "recall": 0.5403087478559176,
+          "false_alert_rate": 0.12190812720848057
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 40931.346140448055,
+          "realized_penalty_usd": 13826.524819329597,
+          "net_total_cost_usd": 54757.870959777654,
+          "orders_flagged": 214,
+          "orders_mitigated": 214,
+          "recall": 0.3584905660377358,
+          "false_alert_rate": 0.0088339222614841
+        },
+        "full_system": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 18139.41434098604,
+          "net_total_cost_usd": 18139.41434098604,
+          "orders_flagged": 214,
+          "orders_mitigated": 0,
+          "recall": 0.3584905660377358,
+          "false_alert_rate": 0.0088339222614841
+        },
+        "oracle": {
+          "mitigation_cost_usd": 1250.0,
+          "realized_penalty_usd": 16508.52001534302,
+          "net_total_cost_usd": 17758.52001534302,
+          "orders_flagged": 583,
+          "orders_mitigated": 25,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-08-01T00:00:00",
+      "num_orders": 1181,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 22835.009427504065,
+          "net_total_cost_usd": 22835.009427504065,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 225430.22891745993,
+          "realized_penalty_usd": 2067.0764837563006,
+          "net_total_cost_usd": 227497.30540121623,
+          "orders_flagged": 1181,
+          "orders_mitigated": 1181,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 77973.14231042813,
+          "realized_penalty_usd": 11542.819672402304,
+          "net_total_cost_usd": 89515.96198283043,
+          "orders_flagged": 412,
+          "orders_mitigated": 412,
+          "recall": 0.5493171471927162,
+          "false_alert_rate": 0.09578544061302682
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 35919.84815676805,
+          "realized_penalty_usd": 19252.07035354602,
+          "net_total_cost_usd": 55171.91851031407,
+          "orders_flagged": 189,
+          "orders_mitigated": 189,
+          "recall": 0.2716236722306525,
+          "false_alert_rate": 0.019157088122605363
+        },
+        "full_system": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 22835.009427504065,
+          "net_total_cost_usd": 22835.009427504065,
+          "orders_flagged": 189,
+          "orders_mitigated": 0,
+          "recall": 0.2716236722306525,
+          "false_alert_rate": 0.019157088122605363
+        },
+        "oracle": {
+          "mitigation_cost_usd": 1050.0,
+          "realized_penalty_usd": 21342.253002273057,
+          "net_total_cost_usd": 22392.253002273057,
+          "orders_flagged": 659,
+          "orders_mitigated": 21,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-08-08T00:00:00",
+      "num_orders": 1201,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 21651.166410024078,
+          "net_total_cost_usd": 21651.166410024078,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 231488.59100343197,
+          "realized_penalty_usd": 1548.7435289569,
+          "net_total_cost_usd": 233037.33453238886,
+          "orders_flagged": 1201,
+          "orders_mitigated": 1201,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 83092.38237791613,
+          "realized_penalty_usd": 9603.801681044904,
+          "net_total_cost_usd": 92696.18405896104,
+          "orders_flagged": 428,
+          "orders_mitigated": 428,
+          "recall": 0.5902668759811617,
+          "false_alert_rate": 0.09219858156028368
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 47877.66820846007,
+          "realized_penalty_usd": 16457.290310940025,
+          "net_total_cost_usd": 64334.9585194001,
+          "orders_flagged": 246,
+          "orders_mitigated": 246,
+          "recall": 0.36577708006279436,
+          "false_alert_rate": 0.02304964539007092
+        },
+        "full_system": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 21651.166410024078,
+          "net_total_cost_usd": 21651.166410024078,
+          "orders_flagged": 246,
+          "orders_mitigated": 0,
+          "recall": 0.36577708006279436,
+          "false_alert_rate": 0.02304964539007092
+        },
+        "oracle": {
+          "mitigation_cost_usd": 1500.0,
+          "realized_penalty_usd": 19520.30106937007,
+          "net_total_cost_usd": 21020.30106937007,
+          "orders_flagged": 637,
+          "orders_mitigated": 30,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-08-15T00:00:00",
+      "num_orders": 1205,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 23616.81246028007,
+          "net_total_cost_usd": 23616.81246028007,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 231114.05099550582,
+          "realized_penalty_usd": 2362.2677967099016,
+          "net_total_cost_usd": 233476.31879221572,
+          "orders_flagged": 1205,
+          "orders_mitigated": 1205,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 96077.19843088416,
+          "realized_penalty_usd": 10238.850942355904,
+          "net_total_cost_usd": 106316.04937324006,
+          "orders_flagged": 503,
+          "orders_mitigated": 503,
+          "recall": 0.6067251461988304,
+          "false_alert_rate": 0.1689059500959693
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 52191.19823166009,
+          "realized_penalty_usd": 18052.369894878902,
+          "net_total_cost_usd": 70243.568126539,
+          "orders_flagged": 274,
+          "orders_mitigated": 274,
+          "recall": 0.38011695906432746,
+          "false_alert_rate": 0.026871401151631478
+        },
+        "full_system": {
+          "mitigation_cost_usd": 50.0,
+          "realized_penalty_usd": 23540.816258190072,
+          "net_total_cost_usd": 23590.816258190072,
+          "orders_flagged": 274,
+          "orders_mitigated": 1,
+          "recall": 0.38011695906432746,
+          "false_alert_rate": 0.026871401151631478
+        },
+        "oracle": {
+          "mitigation_cost_usd": 1400.0,
+          "realized_penalty_usd": 21556.94762072807,
+          "net_total_cost_usd": 22956.94762072807,
+          "orders_flagged": 684,
+          "orders_mitigated": 28,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-08-22T00:00:00",
+      "num_orders": 1218,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 25237.07447088209,
+          "net_total_cost_usd": 25237.07447088209,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 233373.34895712402,
+          "realized_penalty_usd": 1879.440086869,
+          "net_total_cost_usd": 235252.78904399302,
+          "orders_flagged": 1218,
+          "orders_mitigated": 1218,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 78241.97029751012,
+          "realized_penalty_usd": 13610.064321809008,
+          "net_total_cost_usd": 91852.03461931914,
+          "orders_flagged": 410,
+          "orders_mitigated": 410,
+          "recall": 0.4797202797202797,
+          "false_alert_rate": 0.13320079522862824
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 35532.424142590025,
+          "realized_penalty_usd": 21835.119959217747,
+          "net_total_cost_usd": 57367.54410180777,
+          "orders_flagged": 186,
+          "orders_mitigated": 186,
+          "recall": 0.23496503496503496,
+          "false_alert_rate": 0.03578528827037773
+        },
+        "full_system": {
+          "mitigation_cost_usd": 100.0,
+          "realized_penalty_usd": 25237.07447088209,
+          "net_total_cost_usd": 25337.07447088209,
+          "orders_flagged": 186,
+          "orders_mitigated": 2,
+          "recall": 0.23496503496503496,
+          "false_alert_rate": 0.03578528827037773
+        },
+        "oracle": {
+          "mitigation_cost_usd": 1500.0,
+          "realized_penalty_usd": 23132.851236534087,
+          "net_total_cost_usd": 24632.851236534087,
+          "orders_flagged": 715,
+          "orders_mitigated": 30,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-08-29T00:00:00",
+      "num_orders": 1199,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 23675.285441762077,
+          "net_total_cost_usd": 23675.285441762077,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 229982.92095314787,
+          "realized_penalty_usd": 2444.460793654601,
+          "net_total_cost_usd": 232427.38174680248,
+          "orders_flagged": 1199,
+          "orders_mitigated": 1199,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 82946.07035072806,
+          "realized_penalty_usd": 11150.319955178604,
+          "net_total_cost_usd": 94096.39030590667,
+          "orders_flagged": 432,
+          "orders_mitigated": 432,
+          "recall": 0.5498533724340176,
+          "false_alert_rate": 0.1102514506769826
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 44759.26020062005,
+          "realized_penalty_usd": 19148.590350450017,
+          "net_total_cost_usd": 63907.85055107006,
+          "orders_flagged": 232,
+          "orders_mitigated": 232,
+          "recall": 0.31378299120234604,
+          "false_alert_rate": 0.03481624758220503
+        },
+        "full_system": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 23675.285441762077,
+          "net_total_cost_usd": 23675.285441762077,
+          "orders_flagged": 232,
+          "orders_mitigated": 0,
+          "recall": 0.31378299120234604,
+          "false_alert_rate": 0.03481624758220503
+        },
+        "oracle": {
+          "mitigation_cost_usd": 1100.0,
+          "realized_penalty_usd": 22049.651706972072,
+          "net_total_cost_usd": 23149.651706972072,
+          "orders_flagged": 682,
+          "orders_mitigated": 22,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-09-05T00:00:00",
+      "num_orders": 1208,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 20118.573372113056,
+          "net_total_cost_usd": 20118.573372113056,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 232843.19894007768,
+          "realized_penalty_usd": 1578.4929322121006,
+          "net_total_cost_usd": 234421.69187228978,
+          "orders_flagged": 1208,
+          "orders_mitigated": 1208,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 77981.52033177411,
+          "realized_penalty_usd": 9811.07908723209,
+          "net_total_cost_usd": 87792.5994190062,
+          "orders_flagged": 404,
+          "orders_mitigated": 404,
+          "recall": 0.5454545454545454,
+          "false_alert_rate": 0.13029315960912052
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 32631.964147324037,
+          "realized_penalty_usd": 16809.56330277501,
+          "net_total_cost_usd": 49441.52745009905,
+          "orders_flagged": 170,
+          "orders_mitigated": 170,
+          "recall": 0.2676767676767677,
+          "false_alert_rate": 0.017915309446254073
+        },
+        "full_system": {
+          "mitigation_cost_usd": 50.0,
+          "realized_penalty_usd": 20078.575371013056,
+          "net_total_cost_usd": 20128.575371013056,
+          "orders_flagged": 170,
+          "orders_mitigated": 1,
+          "recall": 0.2676767676767677,
+          "false_alert_rate": 0.017915309446254073
+        },
+        "oracle": {
+          "mitigation_cost_usd": 1300.0,
+          "realized_penalty_usd": 18318.20734207605,
+          "net_total_cost_usd": 19618.20734207605,
+          "orders_flagged": 594,
+          "orders_mitigated": 26,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-09-12T00:00:00",
+      "num_orders": 1210,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 23169.770304372047,
+          "net_total_cost_usd": 23169.770304372047,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 233918.98676149556,
+          "realized_penalty_usd": 1741.6220719242003,
+          "net_total_cost_usd": 235660.60883341977,
+          "orders_flagged": 1210,
+          "orders_mitigated": 1210,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 79912.22223658815,
+          "realized_penalty_usd": 11146.7372063482,
+          "net_total_cost_usd": 91058.95944293635,
+          "orders_flagged": 412,
+          "orders_mitigated": 412,
+          "recall": 0.5397301349325337,
+          "false_alert_rate": 0.09576427255985268
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 44637.00214922807,
+          "realized_penalty_usd": 18308.733433786005,
+          "net_total_cost_usd": 62945.73558301407,
+          "orders_flagged": 230,
+          "orders_mitigated": 230,
+          "recall": 0.32083958020989506,
+          "false_alert_rate": 0.029465930018416207
+        },
+        "full_system": {
+          "mitigation_cost_usd": 50.0,
+          "realized_penalty_usd": 23093.77410228205,
+          "net_total_cost_usd": 23143.77410228205,
+          "orders_flagged": 230,
+          "orders_mitigated": 1,
+          "recall": 0.32083958020989506,
+          "false_alert_rate": 0.029465930018416207
+        },
+        "oracle": {
+          "mitigation_cost_usd": 1400.0,
+          "realized_penalty_usd": 21149.87697179304,
+          "net_total_cost_usd": 22549.87697179304,
+          "orders_flagged": 667,
+          "orders_mitigated": 28,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-09-19T00:00:00",
+      "num_orders": 1213,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 23565.720318972086,
+          "net_total_cost_usd": 23565.720318972086,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 236736.71675569162,
+          "realized_penalty_usd": 2152.8588290093,
+          "net_total_cost_usd": 238889.5755847009,
+          "orders_flagged": 1213,
+          "orders_mitigated": 1213,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 92935.90632022412,
+          "realized_penalty_usd": 10378.059933313307,
+          "net_total_cost_usd": 103313.96625353742,
+          "orders_flagged": 474,
+          "orders_mitigated": 474,
+          "recall": 0.5943536404160475,
+          "false_alert_rate": 0.13703703703703704
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 48680.88617946409,
+          "realized_penalty_usd": 17760.62117888501,
+          "net_total_cost_usd": 66441.5073583491,
+          "orders_flagged": 247,
+          "orders_mitigated": 247,
+          "recall": 0.3521545319465082,
+          "false_alert_rate": 0.018518518518518517
+        },
+        "full_system": {
+          "mitigation_cost_usd": 150.0,
+          "realized_penalty_usd": 23356.735516407087,
+          "net_total_cost_usd": 23506.735516407087,
+          "orders_flagged": 247,
+          "orders_mitigated": 3,
+          "recall": 0.3521545319465082,
+          "false_alert_rate": 0.018518518518518517
+        },
+        "oracle": {
+          "mitigation_cost_usd": 1600.0,
+          "realized_penalty_usd": 21500.838381672067,
+          "net_total_cost_usd": 23100.838381672067,
+          "orders_flagged": 673,
+          "orders_mitigated": 32,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-09-26T00:00:00",
+      "num_orders": 1128,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 24201.203259972048,
+          "net_total_cost_usd": 24201.203259972048,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 225260.5546092681,
+          "realized_penalty_usd": 1504.6611602207006,
+          "net_total_cost_usd": 226765.2157694888,
+          "orders_flagged": 1128,
+          "orders_mitigated": 1128,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 74093.31620802802,
+          "realized_penalty_usd": 12871.157290486695,
+          "net_total_cost_usd": 86964.47349851471,
+          "orders_flagged": 373,
+          "orders_mitigated": 373,
+          "recall": 0.48019017432646594,
+          "false_alert_rate": 0.14084507042253522
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 42631.134119640046,
+          "realized_penalty_usd": 19555.607203868018,
+          "net_total_cost_usd": 62186.74132350806,
+          "orders_flagged": 218,
+          "orders_mitigated": 218,
+          "recall": 0.3201267828843106,
+          "false_alert_rate": 0.03219315895372234
+        },
+        "full_system": {
+          "mitigation_cost_usd": 450.0,
+          "realized_penalty_usd": 23331.213266752045,
+          "net_total_cost_usd": 23781.213266752045,
+          "orders_flagged": 218,
+          "orders_mitigated": 9,
+          "recall": 0.3201267828843106,
+          "false_alert_rate": 0.03219315895372234
+        },
+        "oracle": {
+          "mitigation_cost_usd": 2350.0,
+          "realized_penalty_usd": 19259.332963859048,
+          "net_total_cost_usd": 21609.332963859048,
+          "orders_flagged": 631,
+          "orders_mitigated": 47,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-10-03T00:00:00",
+      "num_orders": 479,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 1162.5750078049969,
+          "net_total_cost_usd": 1162.5750078049969,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 74803.78802463599,
+          "realized_penalty_usd": 81.83525053679999,
+          "net_total_cost_usd": 74885.62327517278,
+          "orders_flagged": 479,
+          "orders_mitigated": 479,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 19969.792005084037,
+          "realized_penalty_usd": 683.1642544807992,
+          "net_total_cost_usd": 20652.956259564835,
+          "orders_flagged": 128,
+          "orders_mitigated": 128,
+          "recall": 0.43253968253968256,
+          "false_alert_rate": 0.08370044052863436
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 15607.32400354199,
+          "realized_penalty_usd": 842.1304560777995,
+          "net_total_cost_usd": 16449.45445961979,
+          "orders_flagged": 100,
+          "orders_mitigated": 100,
+          "recall": 0.38492063492063494,
+          "false_alert_rate": 0.013215859030837005
+        },
+        "full_system": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 1162.5750078049969,
+          "net_total_cost_usd": 1162.5750078049969,
+          "orders_flagged": 100,
+          "orders_mitigated": 0,
+          "recall": 0.38492063492063494,
+          "false_alert_rate": 0.013215859030837005
+        },
+        "oracle": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 1162.5750078049969,
+          "net_total_cost_usd": 1162.5750078049969,
+          "orders_flagged": 252,
+          "orders_mitigated": 0,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-10-10T00:00:00",
+      "num_orders": 480,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 20040.049376498086,
+          "net_total_cost_usd": 20040.049376498086,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 114426.19079721111,
+          "realized_penalty_usd": 1719.8971322923999,
+          "net_total_cost_usd": 116146.08792950351,
+          "orders_flagged": 480,
+          "orders_mitigated": 480,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 53627.00837053621,
+          "realized_penalty_usd": 7551.213241942386,
+          "net_total_cost_usd": 61178.2216124786,
+          "orders_flagged": 226,
+          "orders_mitigated": 226,
+          "recall": 0.7013888888888888,
+          "false_alert_rate": 0.125
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 31028.656210736073,
+          "realized_penalty_usd": 14623.379174924909,
+          "net_total_cost_usd": 45652.03538566098,
+          "orders_flagged": 132,
+          "orders_mitigated": 132,
+          "recall": 0.4375,
+          "false_alert_rate": 0.03125
+        },
+        "full_system": {
+          "mitigation_cost_usd": 50.0,
+          "realized_penalty_usd": 19954.161774883087,
+          "net_total_cost_usd": 20004.161774883087,
+          "orders_flagged": 132,
+          "orders_mitigated": 1,
+          "recall": 0.4375,
+          "false_alert_rate": 0.03125
+        },
+        "oracle": {
+          "mitigation_cost_usd": 3950.0,
+          "realized_penalty_usd": 14027.917263448038,
+          "net_total_cost_usd": 17977.91726344804,
+          "orders_flagged": 288,
+          "orders_mitigated": 79,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-10-17T00:00:00",
+      "num_orders": 479,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 15262.74226640005,
+          "net_total_cost_usd": 15262.74226640005,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 108072.90863526068,
+          "realized_penalty_usd": 1354.3427235085005,
+          "net_total_cost_usd": 109427.25135876918,
+          "orders_flagged": 479,
+          "orders_mitigated": 479,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 36370.164214660144,
+          "realized_penalty_usd": 7683.646834038488,
+          "net_total_cost_usd": 44053.81104869863,
+          "orders_flagged": 161,
+          "orders_mitigated": 161,
+          "recall": 0.5263157894736842,
+          "false_alert_rate": 0.1336206896551724
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 15790.656097139994,
+          "realized_penalty_usd": 12775.662221970018,
+          "net_total_cost_usd": 28566.31831911001,
+          "orders_flagged": 69,
+          "orders_mitigated": 69,
+          "recall": 0.2550607287449393,
+          "false_alert_rate": 0.02586206896551724
+        },
+        "full_system": {
+          "mitigation_cost_usd": 100.0,
+          "realized_penalty_usd": 15227.032265790049,
+          "net_total_cost_usd": 15327.032265790049,
+          "orders_flagged": 69,
+          "orders_mitigated": 2,
+          "recall": 0.2550607287449393,
+          "false_alert_rate": 0.02586206896551724
+        },
+        "oracle": {
+          "mitigation_cost_usd": 3400.0,
+          "realized_penalty_usd": 11045.508593396014,
+          "net_total_cost_usd": 14445.508593396014,
+          "orders_flagged": 247,
+          "orders_mitigated": 68,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-10-24T00:00:00",
+      "num_orders": 480,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 46528.01007991,
+          "net_total_cost_usd": 46528.01007991,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 181941.58018178013,
+          "realized_penalty_usd": 4142.4655049105,
+          "net_total_cost_usd": 186084.04568669063,
+          "orders_flagged": 480,
+          "orders_mitigated": 480,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 53592.42006222,
+          "realized_penalty_usd": 24999.3555409005,
+          "net_total_cost_usd": 78591.7756031205,
+          "orders_flagged": 145,
+          "orders_mitigated": 145,
+          "recall": 0.4979919678714859,
+          "false_alert_rate": 0.09090909090909091
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 25999.760034159997,
+          "realized_penalty_usd": 39244.1995631045,
+          "net_total_cost_usd": 65243.9595972645,
+          "orders_flagged": 72,
+          "orders_mitigated": 72,
+          "recall": 0.27309236947791166,
+          "false_alert_rate": 0.017316017316017316
+        },
+        "full_system": {
+          "mitigation_cost_usd": 2250.0,
+          "realized_penalty_usd": 40160.161078751,
+          "net_total_cost_usd": 42410.161078751,
+          "orders_flagged": 72,
+          "orders_mitigated": 45,
+          "recall": 0.27309236947791166,
+          "false_alert_rate": 0.017316017316017316
+        },
+        "oracle": {
+          "mitigation_cost_usd": 9450.0,
+          "realized_penalty_usd": 10437.456057095998,
+          "net_total_cost_usd": 19887.456057096,
+          "orders_flagged": 249,
+          "orders_mitigated": 189,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-10-31T00:00:00",
+      "num_orders": 479,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 16531.456311740003,
+          "net_total_cost_usd": 16531.456311740003,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 108115.96066430066,
+          "realized_penalty_usd": 1347.7552286465,
+          "net_total_cost_usd": 109463.71589294716,
+          "orders_flagged": 479,
+          "orders_mitigated": 479,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 40739.74425105989,
+          "realized_penalty_usd": 7973.295344246498,
+          "net_total_cost_usd": 48713.03959530639,
+          "orders_flagged": 184,
+          "orders_mitigated": 184,
+          "recall": 0.5783582089552238,
+          "false_alert_rate": 0.13744075829383887
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 19948.832116960006,
+          "realized_penalty_usd": 13136.950854005005,
+          "net_total_cost_usd": 33085.78297096501,
+          "orders_flagged": 87,
+          "orders_mitigated": 87,
+          "recall": 0.30223880597014924,
+          "false_alert_rate": 0.02843601895734597
+        },
+        "full_system": {
+          "mitigation_cost_usd": 350.0,
+          "realized_penalty_usd": 15606.093907560007,
+          "net_total_cost_usd": 15956.093907560007,
+          "orders_flagged": 87,
+          "orders_mitigated": 7,
+          "recall": 0.30223880597014924,
+          "false_alert_rate": 0.02843601895734597
+        },
+        "oracle": {
+          "mitigation_cost_usd": 1900.0,
+          "realized_penalty_usd": 12399.796262240003,
+          "net_total_cost_usd": 14299.796262240003,
+          "orders_flagged": 268,
+          "orders_mitigated": 38,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-11-07T00:00:00",
+      "num_orders": 480,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 9859.380286300027,
+          "net_total_cost_usd": 9859.380286300027,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 95305.48067780028,
+          "realized_penalty_usd": 740.6725215655001,
+          "net_total_cost_usd": 96046.15319936578,
+          "orders_flagged": 480,
+          "orders_mitigated": 480,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 30641.228223140013,
+          "realized_penalty_usd": 5257.078652855491,
+          "net_total_cost_usd": 35898.306875995506,
+          "orders_flagged": 153,
+          "orders_mitigated": 153,
+          "recall": 0.4827586206896552,
+          "false_alert_rate": 0.1232876712328767
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 17193.44413478002,
+          "realized_penalty_usd": 7707.434222950003,
+          "net_total_cost_usd": 24900.878357730024,
+          "orders_flagged": 84,
+          "orders_mitigated": 84,
+          "recall": 0.2950191570881226,
+          "false_alert_rate": 0.0319634703196347
+        },
+        "full_system": {
+          "mitigation_cost_usd": 600.0,
+          "realized_penalty_usd": 9273.542267490018,
+          "net_total_cost_usd": 9873.542267490018,
+          "orders_flagged": 84,
+          "orders_mitigated": 12,
+          "recall": 0.2950191570881226,
+          "false_alert_rate": 0.0319634703196347
+        },
+        "oracle": {
+          "mitigation_cost_usd": 1100.0,
+          "realized_penalty_usd": 8386.011643383012,
+          "net_total_cost_usd": 9486.011643383012,
+          "orders_flagged": 261,
+          "orders_mitigated": 22,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-11-14T00:00:00",
+      "num_orders": 479,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 19568.53861666998,
+          "net_total_cost_usd": 19568.53861666998,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 115780.78138362075,
+          "realized_penalty_usd": 1806.9168569710002,
+          "net_total_cost_usd": 117587.69824059175,
+          "orders_flagged": 479,
+          "orders_mitigated": 479,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 38007.380444019975,
+          "realized_penalty_usd": 9870.759111520985,
+          "net_total_cost_usd": 47878.13955554096,
+          "orders_flagged": 159,
+          "orders_mitigated": 159,
+          "recall": 0.5287356321839081,
+          "false_alert_rate": 0.0963302752293578
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 20575.228240799966,
+          "realized_penalty_usd": 15818.836498820005,
+          "net_total_cost_usd": 36394.06473961997,
+          "orders_flagged": 86,
+          "orders_mitigated": 86,
+          "recall": 0.31800766283524906,
+          "false_alert_rate": 0.013761467889908258
+        },
+        "full_system": {
+          "mitigation_cost_usd": 1650.0,
+          "realized_penalty_usd": 17811.024560239985,
+          "net_total_cost_usd": 19461.024560239985,
+          "orders_flagged": 86,
+          "orders_mitigated": 33,
+          "recall": 0.31800766283524906,
+          "false_alert_rate": 0.013761467889908258
+        },
+        "oracle": {
+          "mitigation_cost_usd": 4000.0,
+          "realized_penalty_usd": 13486.474821387977,
+          "net_total_cost_usd": 17486.47482138798,
+          "orders_flagged": 261,
+          "orders_mitigated": 80,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-11-21T00:00:00",
+      "num_orders": 480,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 10304.771044580002,
+          "net_total_cost_usd": 10304.771044580002,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 95848.97811200055,
+          "realized_penalty_usd": 701.3160020224998,
+          "net_total_cost_usd": 96550.29411402305,
+          "orders_flagged": 480,
+          "orders_mitigated": 480,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 31625.91602756009,
+          "realized_penalty_usd": 5476.706025672492,
+          "net_total_cost_usd": 37102.62205323258,
+          "orders_flagged": 158,
+          "orders_mitigated": 158,
+          "recall": 0.4981132075471698,
+          "false_alert_rate": 0.12093023255813953
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 17207.94801011998,
+          "realized_penalty_usd": 8271.162038909988,
+          "net_total_cost_usd": 25479.11004902997,
+          "orders_flagged": 86,
+          "orders_mitigated": 86,
+          "recall": 0.30566037735849055,
+          "false_alert_rate": 0.023255813953488372
+        },
+        "full_system": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 10304.771044580002,
+          "net_total_cost_usd": 10304.771044580002,
+          "orders_flagged": 86,
+          "orders_mitigated": 0,
+          "recall": 0.30566037735849055,
+          "false_alert_rate": 0.023255813953488372
+        },
+        "oracle": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 10304.771044580002,
+          "net_total_cost_usd": 10304.771044580002,
+          "orders_flagged": 265,
+          "orders_mitigated": 0,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-11-28T00:00:00",
+      "num_orders": 479,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 7857.8439825329715,
+          "net_total_cost_usd": 7857.8439825329715,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 89596.44998003662,
+          "realized_penalty_usd": 526.3550982087503,
+          "net_total_cost_usd": 90122.80507824536,
+          "orders_flagged": 479,
+          "orders_mitigated": 479,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 35310.19198695796,
+          "realized_penalty_usd": 3659.098095802757,
+          "net_total_cost_usd": 38969.290082760715,
+          "orders_flagged": 191,
+          "orders_mitigated": 191,
+          "recall": 0.5875912408759124,
+          "false_alert_rate": 0.14634146341463414
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 17400.96400247199,
+          "realized_penalty_usd": 6373.231981755992,
+          "net_total_cost_usd": 23774.19598422798,
+          "orders_flagged": 95,
+          "orders_mitigated": 95,
+          "recall": 0.3284671532846715,
+          "false_alert_rate": 0.024390243902439025
+        },
+        "full_system": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 7857.8439825329715,
+          "net_total_cost_usd": 7857.8439825329715,
+          "orders_flagged": 95,
+          "orders_mitigated": 0,
+          "recall": 0.3284671532846715,
+          "false_alert_rate": 0.024390243902439025
+        },
+        "oracle": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 7857.8439825329715,
+          "net_total_cost_usd": 7857.8439825329715,
+          "orders_flagged": 274,
+          "orders_mitigated": 0,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-12-05T00:00:00",
+      "num_orders": 480,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 1163.5380042460022,
+          "net_total_cost_usd": 1163.5380042460022,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 74761.92001119541,
+          "realized_penalty_usd": 76.16574995300002,
+          "net_total_cost_usd": 74838.08576114841,
+          "orders_flagged": 480,
+          "orders_mitigated": 480,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 23695.14600215201,
+          "realized_penalty_usd": 685.9487532550004,
+          "net_total_cost_usd": 24381.09475540701,
+          "orders_flagged": 153,
+          "orders_mitigated": 153,
+          "recall": 0.48484848484848486,
+          "false_alert_rate": 0.11574074074074074
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 13215.440003932019,
+          "realized_penalty_usd": 947.878302262201,
+          "net_total_cost_usd": 14163.31830619422,
+          "orders_flagged": 85,
+          "orders_mitigated": 85,
+          "recall": 0.2878787878787879,
+          "false_alert_rate": 0.041666666666666664
+        },
+        "full_system": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 1163.5380042460022,
+          "net_total_cost_usd": 1163.5380042460022,
+          "orders_flagged": 85,
+          "orders_mitigated": 0,
+          "recall": 0.2878787878787879,
+          "false_alert_rate": 0.041666666666666664
+        },
+        "oracle": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 1163.5380042460022,
+          "net_total_cost_usd": 1163.5380042460022,
+          "orders_flagged": 264,
+          "orders_mitigated": 0,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-12-12T00:00:00",
+      "num_orders": 479,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 6462.4422072389725,
+          "net_total_cost_usd": 6462.4422072389725,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 85211.18842598212,
+          "realized_penalty_usd": 543.6510174839,
+          "net_total_cost_usd": 85754.83944346603,
+          "orders_flagged": 479,
+          "orders_mitigated": 479,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 30273.408159134084,
+          "realized_penalty_usd": 2940.95709328889,
+          "net_total_cost_usd": 33214.36525242298,
+          "orders_flagged": 169,
+          "orders_mitigated": 169,
+          "recall": 0.5309090909090909,
+          "false_alert_rate": 0.11274509803921569
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 18221.56808293601,
+          "realized_penalty_usd": 5203.838167405982,
+          "net_total_cost_usd": 23425.406250341992,
+          "orders_flagged": 104,
+          "orders_mitigated": 104,
+          "recall": 0.36363636363636365,
+          "false_alert_rate": 0.0196078431372549
+        },
+        "full_system": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 6462.4422072389725,
+          "net_total_cost_usd": 6462.4422072389725,
+          "orders_flagged": 104,
+          "orders_mitigated": 0,
+          "recall": 0.36363636363636365,
+          "false_alert_rate": 0.0196078431372549
+        },
+        "oracle": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 6462.4422072389725,
+          "net_total_cost_usd": 6462.4422072389725,
+          "orders_flagged": 275,
+          "orders_mitigated": 0,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-12-19T00:00:00",
+      "num_orders": 480,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 19311.762134166984,
+          "net_total_cost_usd": 19311.762134166984,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 115709.90828365226,
+          "realized_penalty_usd": 1672.8916130965997,
+          "net_total_cost_usd": 117382.79989674885,
+          "orders_flagged": 480,
+          "orders_mitigated": 480,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 38671.452113696,
+          "realized_penalty_usd": 9268.225659479593,
+          "net_total_cost_usd": 47939.677773175594,
+          "orders_flagged": 161,
+          "orders_mitigated": 161,
+          "recall": 0.5354330708661418,
+          "false_alert_rate": 0.11061946902654868
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 17826.83205297999,
+          "realized_penalty_usd": 16724.570109370987,
+          "net_total_cost_usd": 34551.402162350976,
+          "orders_flagged": 83,
+          "orders_mitigated": 83,
+          "recall": 0.2992125984251969,
+          "false_alert_rate": 0.030973451327433628
+        },
+        "full_system": {
+          "mitigation_cost_usd": 400.0,
+          "realized_penalty_usd": 18111.762134166984,
+          "net_total_cost_usd": 18511.762134166984,
+          "orders_flagged": 83,
+          "orders_mitigated": 8,
+          "recall": 0.2992125984251969,
+          "false_alert_rate": 0.030973451327433628
+        },
+        "oracle": {
+          "mitigation_cost_usd": 3850.0,
+          "realized_penalty_usd": 7562.149301871989,
+          "net_total_cost_usd": 11412.149301871988,
+          "orders_flagged": 254,
+          "orders_mitigated": 77,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2017-12-26T00:00:00",
+      "num_orders": 479,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 17589.912457920025,
+          "net_total_cost_usd": 17589.912457920025,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 107990.2049269197,
+          "realized_penalty_usd": 1542.8691406825005,
+          "net_total_cost_usd": 109533.0740676022,
+          "orders_flagged": 479,
+          "orders_mitigated": 479,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 42833.65639090009,
+          "realized_penalty_usd": 7916.257303162508,
+          "net_total_cost_usd": 50749.9136940626,
+          "orders_flagged": 186,
+          "orders_mitigated": 186,
+          "recall": 0.5756457564575646,
+          "false_alert_rate": 0.14423076923076922
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 20176.288177740036,
+          "realized_penalty_usd": 14362.218375160013,
+          "net_total_cost_usd": 34538.50655290005,
+          "orders_flagged": 88,
+          "orders_mitigated": 88,
+          "recall": 0.3025830258302583,
+          "false_alert_rate": 0.028846153846153848
+        },
+        "full_system": {
+          "mitigation_cost_usd": 150.0,
+          "realized_penalty_usd": 17430.138452790023,
+          "net_total_cost_usd": 17580.138452790023,
+          "orders_flagged": 88,
+          "orders_mitigated": 3,
+          "recall": 0.3025830258302583,
+          "false_alert_rate": 0.028846153846153848
+        },
+        "oracle": {
+          "mitigation_cost_usd": 3000.0,
+          "realized_penalty_usd": 12713.853326935021,
+          "net_total_cost_usd": 15713.853326935021,
+          "orders_flagged": 271,
+          "orders_mitigated": 60,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2018-01-02T00:00:00",
+      "num_orders": 480,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 8875.269088413976,
+          "net_total_cost_usd": 8875.269088413976,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 94232.19423592245,
+          "realized_penalty_usd": 384.0940541775002,
+          "net_total_cost_usd": 94616.28829009995,
+          "orders_flagged": 480,
+          "orders_mitigated": 480,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 31460.104072257967,
+          "realized_penalty_usd": 4669.806097026497,
+          "net_total_cost_usd": 36129.91016928446,
+          "orders_flagged": 163,
+          "orders_mitigated": 163,
+          "recall": 0.550561797752809,
+          "false_alert_rate": 0.07511737089201878
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 20640.368043337952,
+          "realized_penalty_usd": 6664.758067834997,
+          "net_total_cost_usd": 27305.126111172947,
+          "orders_flagged": 107,
+          "orders_mitigated": 107,
+          "recall": 0.3895131086142322,
+          "false_alert_rate": 0.014084507042253521
+        },
+        "full_system": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 8875.269088413976,
+          "net_total_cost_usd": 8875.269088413976,
+          "orders_flagged": 107,
+          "orders_mitigated": 0,
+          "recall": 0.3895131086142322,
+          "false_alert_rate": 0.014084507042253521
+        },
+        "oracle": {
+          "mitigation_cost_usd": 100.0,
+          "realized_penalty_usd": 8720.820883454988,
+          "net_total_cost_usd": 8820.820883454988,
+          "orders_flagged": 267,
+          "orders_mitigated": 2,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2018-01-09T00:00:00",
+      "num_orders": 479,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 8050.331015794972,
+          "net_total_cost_usd": 8050.331015794972,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 87742.22202894252,
+          "realized_penalty_usd": 755.9135016180501,
+          "net_total_cost_usd": 88498.13553056057,
+          "orders_flagged": 479,
+          "orders_mitigated": 479,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 34665.21401330599,
+          "realized_penalty_usd": 3384.5055061090566,
+          "net_total_cost_usd": 38049.71951941504,
+          "orders_flagged": 188,
+          "orders_mitigated": 188,
+          "recall": 0.5848375451263538,
+          "false_alert_rate": 0.12871287128712872
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 17094.698005299975,
+          "realized_penalty_usd": 6394.686013140989,
+          "net_total_cost_usd": 23489.384018440964,
+          "orders_flagged": 91,
+          "orders_mitigated": 91,
+          "recall": 0.3176895306859206,
+          "false_alert_rate": 0.01485148514851485
+        },
+        "full_system": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 8050.331015794972,
+          "net_total_cost_usd": 8050.331015794972,
+          "orders_flagged": 91,
+          "orders_mitigated": 0,
+          "recall": 0.3176895306859206,
+          "false_alert_rate": 0.01485148514851485
+        },
+        "oracle": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 8050.331015794972,
+          "net_total_cost_usd": 8050.331015794972,
+          "orders_flagged": 277,
+          "orders_mitigated": 0,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2018-01-16T00:00:00",
+      "num_orders": 480,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 1478.5689996559995,
+          "net_total_cost_usd": 1478.5689996559995,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 75217.94799915126,
+          "realized_penalty_usd": 136.12429997320007,
+          "net_total_cost_usd": 75354.07229912447,
+          "orders_flagged": 480,
+          "orders_mitigated": 480,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 26236.599999800077,
+          "realized_penalty_usd": 694.0332997892008,
+          "net_total_cost_usd": 26930.633299589277,
+          "orders_flagged": 167,
+          "orders_mitigated": 167,
+          "recall": 0.5450980392156862,
+          "false_alert_rate": 0.12444444444444444
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 9871.861999888,
+          "realized_penalty_usd": 1265.9710497102014,
+          "net_total_cost_usd": 11137.8330495982,
+          "orders_flagged": 63,
+          "orders_mitigated": 63,
+          "recall": 0.23529411764705882,
+          "false_alert_rate": 0.013333333333333334
+        },
+        "full_system": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 1478.5689996559995,
+          "net_total_cost_usd": 1478.5689996559995,
+          "orders_flagged": 63,
+          "orders_mitigated": 0,
+          "recall": 0.23529411764705882,
+          "false_alert_rate": 0.013333333333333334
+        },
+        "oracle": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 1478.5689996559995,
+          "net_total_cost_usd": 1478.5689996559995,
+          "orders_flagged": 255,
+          "orders_mitigated": 0,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2018-01-23T00:00:00",
+      "num_orders": 479,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 5873.574169359985,
+          "net_total_cost_usd": 5873.574169359985,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 84250.26635623953,
+          "realized_penalty_usd": 489.5311641985002,
+          "net_total_cost_usd": 84739.79752043803,
+          "orders_flagged": 479,
+          "orders_mitigated": 479,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 29073.06013140011,
+          "realized_penalty_usd": 2937.3212335484964,
+          "net_total_cost_usd": 32010.381364948607,
+          "orders_flagged": 164,
+          "orders_mitigated": 164,
+          "recall": 0.5054945054945055,
+          "false_alert_rate": 0.1262135922330097
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 13816.182055479987,
+          "realized_penalty_usd": 4913.853892349991,
+          "net_total_cost_usd": 18730.03594782998,
+          "orders_flagged": 79,
+          "orders_mitigated": 79,
+          "recall": 0.2783882783882784,
+          "false_alert_rate": 0.014563106796116505
+        },
+        "full_system": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 5873.574169359985,
+          "net_total_cost_usd": 5873.574169359985,
+          "orders_flagged": 79,
+          "orders_mitigated": 0,
+          "recall": 0.2783882783882784,
+          "false_alert_rate": 0.014563106796116505
+        },
+        "oracle": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 5873.574169359985,
+          "net_total_cost_usd": 5873.574169359985,
+          "orders_flagged": 273,
+          "orders_mitigated": 0,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    },
+    {
+      "week_start": "2018-01-30T00:00:00",
+      "num_orders": 137,
+      "policies": {
+        "no_action": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 2723.307091979996,
+          "net_total_cost_usd": 2723.307091979996,
+          "orders_flagged": 0,
+          "orders_mitigated": 0,
+          "recall": 0.0,
+          "false_alert_rate": 0.0
+        },
+        "always_expedite_flagged": {
+          "mitigation_cost_usd": 26409.784195632066,
+          "realized_penalty_usd": 234.16470792050006,
+          "net_total_cost_usd": 26643.948903552566,
+          "orders_flagged": 137,
+          "orders_mitigated": 137,
+          "recall": 1.0,
+          "false_alert_rate": 1.0
+        },
+        "lookup_flagging": {
+          "mitigation_cost_usd": 9658.200072999993,
+          "realized_penalty_usd": 1295.6577436904995,
+          "net_total_cost_usd": 10953.857816690492,
+          "orders_flagged": 50,
+          "orders_mitigated": 50,
+          "recall": 0.5675675675675675,
+          "false_alert_rate": 0.12698412698412698
+        },
+        "model_flagging_fixed": {
+          "mitigation_cost_usd": 4021.230029199998,
+          "realized_penalty_usd": 2242.3698758469986,
+          "net_total_cost_usd": 6263.599905046996,
+          "orders_flagged": 21,
+          "orders_mitigated": 21,
+          "recall": 0.2702702702702703,
+          "false_alert_rate": 0.015873015873015872
+        },
+        "full_system": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 2723.307091979996,
+          "net_total_cost_usd": 2723.307091979996,
+          "orders_flagged": 21,
+          "orders_mitigated": 0,
+          "recall": 0.2702702702702703,
+          "false_alert_rate": 0.015873015873015872
+        },
+        "oracle": {
+          "mitigation_cost_usd": 0.0,
+          "realized_penalty_usd": 2723.307091979996,
+          "net_total_cost_usd": 2723.307091979996,
+          "orders_flagged": 74,
+          "orders_mitigated": 0,
+          "recall": 1.0,
+          "false_alert_rate": 0.0
+        }
+      }
+    }
+  ]
+}
