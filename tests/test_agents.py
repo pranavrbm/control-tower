@@ -62,7 +62,7 @@ class RootCauseSummary(BaseModel):
 
 @pytest.fixture
 def risk_threshold() -> float:
-    """Provide the calibrated risk threshold from models/metrics.json (fallback 0.35)."""
+    """Provide the calibrated risk threshold from models/metrics.json (via core.config)."""
     return get_risk_threshold()
 
 

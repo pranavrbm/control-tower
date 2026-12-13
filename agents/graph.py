@@ -5,10 +5,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
-import json
 import logging
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -26,37 +24,12 @@ from agents.nodes import (
     planner_node,
 )
 from agents.state import ControlTowerState, get_initial_state
-from core.config import settings
+from core.config import get_risk_threshold, settings
 from schemas import ApprovalDecision
 
 # Type alias for the compiled graph
 
 log = logging.getLogger(__name__)
-
-# Default threshold fallback when metrics.json is missing
-FALLBACK_THRESHOLD: float = 0.35
-METRICS_JSON_PATH: Path = Path("models/metrics.json")
-
-
-def load_optimal_threshold() -> float:
-    """Load optimal threshold from models/metrics.json.
-
-    Returns:
-        Optimal threshold from calibration, or fallback (0.35) if file missing/invalid.
-    """
-    if METRICS_JSON_PATH.exists():
-        try:
-            with METRICS_JSON_PATH.open() as f:
-                metrics = json.load(f)
-            threshold = metrics.get("optimal_threshold")
-            if threshold is not None:
-                log.info("Loaded optimal threshold %.3f from %s", threshold, METRICS_JSON_PATH)
-                return float(threshold)
-        except (json.JSONDecodeError, OSError, KeyError, ValueError) as e:
-            log.warning("Failed to load threshold from %s: %s", METRICS_JSON_PATH, e)
-
-    log.info("Using fallback threshold %.2f", FALLBACK_THRESHOLD)
-    return FALLBACK_THRESHOLD
 
 # ============================================================================
 # Langfuse Tracing Helper
@@ -148,7 +121,9 @@ def build_control_tower_graph(checkpointer: Any | None = None) -> CompiledStateG
     # Conditional edge: monitor -> investigator or END (based on risk threshold)
     def should_investigate(state: ControlTowerState) -> Literal["investigator", "end"]:
         risk_result = state.get("risk_result")
-        risk_threshold = state.get("risk_threshold", 0.35)
+        risk_threshold = state.get("risk_threshold")
+        if risk_threshold is None:
+            risk_threshold = get_risk_threshold()
 
         if risk_result and risk_result.probability >= risk_threshold:
             log.info(
@@ -267,7 +242,7 @@ async def run_workflow(  # noqa: PLR0913, PLR0917
         use_fake_llm: If True, use FakeLLM for testing (no API calls).
         max_budget_usd: Maximum mitigation budget in USD.
         risk_threshold: Probability threshold for high-risk classification.
-            If None, loads optimal threshold from models/metrics.json (fallback 0.35).
+            If None, loads optimal threshold via core.config.get_risk_threshold().
         graph: Optional pre-compiled graph (uses default if not provided).
 
     Returns:
@@ -278,7 +253,7 @@ async def run_workflow(  # noqa: PLR0913, PLR0917
 
     # Load optimal threshold if not explicitly provided
     if risk_threshold is None:
-        risk_threshold = load_optimal_threshold()
+        risk_threshold = get_risk_threshold()
 
     initial_state = get_initial_state(
         order_id=order_id,
@@ -374,8 +349,8 @@ async def _run_demo() -> None:  # noqa: PLR0915
     print()
 
     # Run workflow - this will pause at approval_gate
-    # Use optimal threshold from metrics.json (or fallback)
-    risk_threshold = load_optimal_threshold()
+    # Use the calibrated threshold from metrics.json (single fallback lives in core.config)
+    risk_threshold = get_risk_threshold()
     print(f"Using risk threshold: {risk_threshold:.3f}")
     print()
 
@@ -463,7 +438,7 @@ async def _run_demo() -> None:  # noqa: PLR0915
 def main() -> int:
     """CLI entrypoint for the agents graph module."""
     # Pre-load threshold for help text
-    default_threshold = load_optimal_threshold()
+    default_threshold = get_risk_threshold()
 
     parser = argparse.ArgumentParser(description="Control Tower LangGraph Workflow")
     parser.add_argument(
@@ -493,7 +468,7 @@ def main() -> int:
         "--threshold",
         type=float,
         default=default_threshold,
-        help=f"Risk threshold (default: {default_threshold:.3f} from models/metrics.json, or 0.35 fallback)",
+        help=f"Risk threshold (default: {default_threshold:.3f} from models/metrics.json via core.config.get_risk_threshold())",
     )
     args = parser.parse_args()
 

@@ -86,7 +86,7 @@ def get_initial_state(
     Args:
         order_id: Order identifier to process.
         risk_threshold: Probability threshold for high-risk classification.
-            If None, loads from models/metrics.json (fallback 0.35).
+            If None, loads from models/metrics.json via core.config.get_risk_threshold().
         max_budget_usd: Maximum mitigation budget in USD.
         max_revisions: Maximum plan revisions allowed.
         use_fake_llm: Whether to use FakeLLM for testing (no API calls).

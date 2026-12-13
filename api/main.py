@@ -6,13 +6,11 @@ disruption simulation, and event streaming.
 
 from __future__ import annotations
 
-import json
 import logging
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any, Literal, cast
 
 from fastapi import FastAPI, HTTPException, Query
@@ -34,37 +32,12 @@ from api.schemas import (
     WorkflowRunResponse,
     WorkflowSummary,
 )
-from core.config import settings
+from core.config import get_risk_threshold, settings
 from events.bus import ControlTowerEvent, InMemoryEventBus, get_event_bus
 from schemas import ApprovalDecision
 from sim.simulator import RunSimulationParams, run_simulation
 
 log = logging.getLogger(__name__)
-
-# Default threshold fallback when metrics.json is missing
-FALLBACK_THRESHOLD: float = 0.35
-METRICS_JSON_PATH: Path = Path("models/metrics.json")
-
-
-def load_optimal_threshold() -> float:
-    """Load optimal threshold from models/metrics.json.
-
-    Returns:
-        Optimal threshold from calibration, or fallback (0.35) if file missing/invalid.
-    """
-    if METRICS_JSON_PATH.exists():
-        try:
-            with METRICS_JSON_PATH.open() as f:
-                metrics = json.load(f)
-            threshold = metrics.get("optimal_threshold")
-            if threshold is not None:
-                log.info("Loaded optimal threshold %.3f from %s", threshold, METRICS_JSON_PATH)
-                return float(threshold)
-        except (json.JSONDecodeError, OSError, KeyError, ValueError) as e:
-            log.warning("Failed to load threshold from %s: %s", METRICS_JSON_PATH, e)
-
-    log.info("Using fallback threshold %.2f", FALLBACK_THRESHOLD)
-    return FALLBACK_THRESHOLD
 
 # Global application state (initialized at module load)
 log.info("Initializing Control Tower API...")
@@ -199,7 +172,7 @@ async def run_workflow_endpoint(request: WorkflowRunRequest) -> WorkflowRunRespo
     created_at = datetime.now(UTC)
 
     # Load optimal threshold if not provided
-    risk_threshold = request.risk_threshold if request.risk_threshold is not None else load_optimal_threshold()
+    risk_threshold = request.risk_threshold if request.risk_threshold is not None else get_risk_threshold()
 
     # Publish workflow.started event
     started_event = ControlTowerEvent(

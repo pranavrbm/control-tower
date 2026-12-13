@@ -10,8 +10,14 @@ any particular policy look better.
 from __future__ import annotations
 
 import json
+import logging
+import math
 from pathlib import Path
 from typing import Final
+
+import pandas as pd
+
+log = logging.getLogger(__name__)
 
 # =============================================================================
 # DELAY STATISTICS (loaded from models/delay_stats.json, computed from TRAIN split)
@@ -62,17 +68,237 @@ def load_expected_delay_by_mode(path: Path = DEFAULT_DELAY_STATS_PATH) -> dict[s
 # THRESHOLD OPTIMIZATION COST PARAMETERS
 # =============================================================================
 
-# Cost of a missed late delivery (false negative).
-# Rationale: Average SLA penalty exposure of a late order.
-# Based on typical order value ($5000) * SLA penalty rate (10%/day) * expected delay (5 days)
-# = $2500 per missed late order. This represents the cost of NOT flagging an order that ends up late.
-C_MISS: Final[float] = 2500.0
+# Default cost of a false alarm (false positive) in USD.
+# ILLUSTRATIVE ASSUMPTION WITH NO EXTERNAL SOURCE: analyst time and overhead for
+# investigating one flagged order that turns out to be on time.
+C_FALSE_DEFAULT: Final[float] = 10.0
 
-# Cost of a false alarm (false positive).
-# Rationale: Cost of an unnecessary investigation or mitigation attempt.
-# Includes analyst time (~$200) + potential expedite shipping cost on non-late order (~$800)
-# = $1000 per false alarm. This represents the cost of flagging an order that would have been on time.
-C_FALSE: Final[float] = 1000.0
+# Share of orders that planners can realistically review.
+# ILLUSTRATIVE ASSUMPTION WITH NO EXTERNAL SOURCE: a planning desk can triage
+# roughly one in five orders without building a backlog.
+REVIEW_CAPACITY_SHARE: Final[float] = 0.20
+
+# TRAIN split used to derive the average order value for C_miss.
+DEFAULT_TRAIN_SPLIT_PATH: Final[Path] = Path("data/processed/train.parquet")
+ORDER_VALUE_COLUMN: Final[str] = "sales"
+SHIPPING_MODE_COLUMN: Final[str] = "shipping_mode"
+
+
+class CostAssumptionError(RuntimeError):
+    """Raised when cost assumptions cannot be derived from the required inputs."""
+
+
+def _load_required_delay_stats(path: Path) -> dict[str, float]:
+    """Load delay statistics that MUST exist, without inventing fallbacks.
+
+    Args:
+        path: Path to delay_stats.json.
+
+    Returns:
+        Mapping of shipping_mode -> mean delay_days for late orders.
+
+    Raises:
+        CostAssumptionError: If the file is missing, unreadable, or malformed.
+    """
+    if not path.exists():
+        raise CostAssumptionError(
+            f"Delay statistics not found at {path}. Run `make prepare` to generate them."
+        )
+
+    try:
+        with path.open() as f:
+            data = json.load(f)
+    except (json.JSONDecodeError, OSError) as e:
+        raise CostAssumptionError(f"Failed to read delay statistics from {path}: {e}") from e
+
+    if not isinstance(data, dict) or not data:
+        raise CostAssumptionError(f"Delay statistics at {path} are empty or malformed")
+
+    try:
+        return {str(k): float(v) for k, v in data.items()}
+    except (TypeError, ValueError) as e:
+        raise CostAssumptionError(
+            f"Delay statistics at {path} contain non-numeric values: {e}"
+        ) from e
+
+
+def _load_train_columns(path: Path, columns: list[str]) -> pd.DataFrame:
+    """Load selected columns from the TRAIN split parquet file.
+
+    Args:
+        path: Path to train.parquet.
+        columns: Columns to read.
+
+    Returns:
+        DataFrame containing the requested columns.
+
+    Raises:
+        CostAssumptionError: If the file is missing, unreadable, or lacks a column.
+    """
+    if not path.exists():
+        raise CostAssumptionError(f"TRAIN split not found at {path}. Run `make prepare` first.")
+
+    try:
+        train_df = pd.read_parquet(path, columns=columns)
+    except (OSError, ValueError) as e:
+        raise CostAssumptionError(f"Failed to read TRAIN split from {path}: {e}") from e
+
+    missing = set(columns) - set(train_df.columns)
+    if missing or train_df.empty:
+        raise CostAssumptionError(f"TRAIN split at {path} is empty or missing columns: {missing}")
+
+    return train_df
+
+
+def compute_c_miss(
+    avg_order_value_usd: float,
+    avg_expected_delay_days: float,
+    sla_penalty_rate_per_day: float | None = None,
+) -> float:
+    """Compute cost of a missed late delivery (C_miss) from cost model assumptions.
+
+    C_miss = SLA penalty rate per day * average expected delay days * average order value.
+
+    This represents the expected SLA penalty exposure when a late order is not flagged
+    and no mitigation is applied.
+
+    Args:
+        avg_order_value_usd: Average order value (sales) in the TRAIN split.
+        avg_expected_delay_days: Average expected delay days for late orders
+            (weighted by shipping mode frequency).
+        sla_penalty_rate_per_day: SLA penalty rate as fraction of order value per day.
+            Defaults to SLA_PENALTY_RATE_PER_DAY.
+
+    Returns:
+        C_miss in USD.
+
+    Raises:
+        ValueError: If any input is non-positive (penalty rate must be non-negative).
+    """
+    penalty_rate = (
+        SLA_PENALTY_RATE_PER_DAY if sla_penalty_rate_per_day is None else sla_penalty_rate_per_day
+    )
+    if avg_order_value_usd <= 0:
+        raise ValueError(f"Average order value must be positive, got {avg_order_value_usd}")
+    if avg_expected_delay_days <= 0:
+        raise ValueError(f"Average expected delay must be positive, got {avg_expected_delay_days}")
+    if penalty_rate < 0:
+        raise ValueError(f"SLA penalty rate must be non-negative, got {penalty_rate}")
+
+    return penalty_rate * avg_expected_delay_days * avg_order_value_usd
+
+
+def compute_cost_based_threshold(
+    c_miss: float,
+    c_false: float = C_FALSE_DEFAULT,
+) -> float:
+    """Compute the cost-based break-even probability threshold.
+
+    The optimal threshold from a pure cost-minimization perspective is:
+        P(break-even) = C_false / (C_false + C_miss)
+
+    At this probability, the expected cost of flagging (C_false) equals
+    the expected cost of not flagging (C_miss * P).
+
+    Args:
+        c_miss: Cost of a missed late delivery (false negative).
+        c_false: Cost of a false alarm (false positive). Default 10 USD.
+
+    Returns:
+        Break-even probability threshold.
+
+    Raises:
+        ValueError: If either cost is negative.
+    """
+    if c_miss < 0 or c_false < 0:
+        raise ValueError(f"Costs must be non-negative, got c_miss={c_miss}, c_false={c_false}")
+
+    denominator = c_false + c_miss
+    threshold = 1.0 if denominator <= 0 else c_false / denominator
+
+    log.info(
+        "Cost-based break-even threshold: %.4f (c_miss=%.2f, c_false=%.2f)",
+        threshold,
+        c_miss,
+        c_false,
+    )
+    return threshold
+
+
+def compute_average_expected_delay_days(
+    train_data_path: Path = DEFAULT_TRAIN_SPLIT_PATH,
+    delay_stats_path: Path = DEFAULT_DELAY_STATS_PATH,
+) -> float:
+    """Compute average expected delay days weighted by shipping mode frequency in TRAIN.
+
+    Args:
+        train_data_path: Path to training data parquet file.
+        delay_stats_path: Path to delay_stats.json (computed from TRAIN split).
+
+    Returns:
+        Weighted average expected delay days for late orders.
+
+    Raises:
+        CostAssumptionError: If delay statistics or the TRAIN split are unavailable.
+    """
+    delay_stats = _load_required_delay_stats(delay_stats_path)
+    train_df = _load_train_columns(train_data_path, [SHIPPING_MODE_COLUMN])
+
+    mode_counts = train_df[SHIPPING_MODE_COLUMN].value_counts()
+    total = len(train_df)
+    unknown_modes = sorted(set(mode_counts.index) - set(delay_stats))
+    if unknown_modes:
+        log.warning(
+            "No delay statistics for shipping modes %s; treating their expected delay as 0.0",
+            unknown_modes,
+        )
+
+    weighted_sum = sum(
+        delay_stats.get(str(mode), 0.0) * (count / total) for mode, count in mode_counts.items()
+    )
+    return float(weighted_sum)
+
+
+def compute_c_miss_from_train(
+    train_data_path: Path = DEFAULT_TRAIN_SPLIT_PATH,
+    delay_stats_path: Path = DEFAULT_DELAY_STATS_PATH,
+    sla_penalty_rate_per_day: float | None = None,
+) -> float:
+    """Compute C_miss from TRAIN split data and delay statistics.
+
+    This is the single source of truth for C_miss derivation.
+
+    Args:
+        train_data_path: Path to training data parquet file.
+        delay_stats_path: Path to delay_stats.json.
+        sla_penalty_rate_per_day: SLA penalty rate as fraction of order value per day.
+            Defaults to SLA_PENALTY_RATE_PER_DAY.
+
+    Returns:
+        C_miss in USD.
+
+    Raises:
+        CostAssumptionError: If the TRAIN split or delay statistics are unavailable.
+    """
+    train_df = _load_train_columns(train_data_path, [ORDER_VALUE_COLUMN])
+    avg_order_value = float(train_df[ORDER_VALUE_COLUMN].mean())
+    if not math.isfinite(avg_order_value):
+        raise CostAssumptionError("Average order value in the TRAIN split is not finite")
+
+    avg_expected_delay = compute_average_expected_delay_days(
+        train_data_path, delay_stats_path
+    )
+
+    c_miss = compute_c_miss(avg_order_value, avg_expected_delay, sla_penalty_rate_per_day)
+
+    log.info(
+        "Derived C_miss: %.2f (avg_order_value=%.2f, avg_expected_delay=%.2f, penalty_rate=%.2f)",
+        c_miss,
+        avg_order_value,
+        avg_expected_delay,
+        SLA_PENALTY_RATE_PER_DAY if sla_penalty_rate_per_day is None else sla_penalty_rate_per_day,
+    )
+    return c_miss
 
 
 # =============================================================================
@@ -256,3 +482,17 @@ def get_expected_delay_days_if_late(
         delay_stats = load_expected_delay_by_mode()
 
     return delay_stats.get(shipping_mode, FALLBACK_EXPECTED_DELAY_BY_MODE.get(shipping_mode, 5.0))
+
+
+if __name__ == "__main__":
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+
+    derived_c_miss = compute_c_miss_from_train()
+    break_even = compute_cost_based_threshold(derived_c_miss, C_FALSE_DEFAULT)
+
+    print(f"c_miss  = ${derived_c_miss:,.2f} (SLA penalty/day x avg expected delay x avg TRAIN sales)")
+    print(f"c_false = ${C_FALSE_DEFAULT:,.2f} (illustrative assumption, no source)")
+    print(f"break-even probability = c_false / (c_false + c_miss) = {break_even:.4f}")

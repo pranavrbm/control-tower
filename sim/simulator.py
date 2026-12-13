@@ -18,6 +18,7 @@ from uuid import uuid4
 import pandas as pd
 
 from agents.graph import run_workflow
+from core.config import get_risk_threshold
 from events.bus import ControlTowerEvent, InMemoryEventBus, get_event_bus
 
 log = logging.getLogger(__name__)
@@ -401,7 +402,7 @@ class OrderDisruptionSimulator:
                         thread_id=thread_id,
                         use_fake_llm=use_fake_llm,
                         max_budget_usd=15000.0,
-                        risk_threshold=0.35,
+                        risk_threshold=get_risk_threshold(),
                     )
 
                     # Check if workflow paused at interrupt

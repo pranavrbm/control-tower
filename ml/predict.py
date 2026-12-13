@@ -5,7 +5,6 @@ Provides inference functionality using trained models.
 
 from __future__ import annotations
 
-import json
 import logging
 from pathlib import Path
 from typing import Any, Final, Literal
@@ -16,6 +15,7 @@ import pandas as pd
 import shap
 import xgboost as xgb
 
+from core.config import get_risk_threshold
 from ml.data import (
     FEATURE_COLUMNS,
     compute_delay_days,
@@ -43,32 +43,8 @@ METRICS_JSON_PATH: Final[Path] = MODEL_DIR / "metrics.json"
 # CLI argument constant
 MIN_CLI_ARGS: Final[int] = 2
 
-# Fallback threshold when metrics.json is missing
-FALLBACK_THRESHOLD: Final[float] = 0.35
-
 # Global model cache (loaded on first use) - using dict to avoid PLW0603
 _model_cache: dict[str, Any] = {}
-
-
-def _load_threshold() -> float:
-    """Load optimal threshold from metrics.json, fallback to 0.35.
-
-    Returns:
-        Optimal threshold for classification.
-    """
-    if METRICS_JSON_PATH.exists():
-        try:
-            with METRICS_JSON_PATH.open() as f:
-                metrics = json.load(f)
-            threshold = metrics.get("optimal_threshold")
-            if threshold is not None:
-                log.info("Loaded optimal threshold %.3f from %s", threshold, METRICS_JSON_PATH)
-                return float(threshold)
-        except (json.JSONDecodeError, OSError, KeyError, ValueError) as e:
-            log.warning("Failed to load threshold from %s: %s", METRICS_JSON_PATH, e)
-
-    log.info("Using fallback threshold %.2f", FALLBACK_THRESHOLD)
-    return FALLBACK_THRESHOLD
 
 
 def _load_models() -> None:
@@ -97,8 +73,8 @@ def _load_models() -> None:
     # Get feature names after preprocessing
     _model_cache["_feature_names"] = list(_model_cache["_preprocessor"].get_feature_names_out())
 
-    # Load threshold
-    _model_cache["_threshold"] = _load_threshold()
+    # Load threshold from the single source of truth
+    _model_cache["_threshold"] = get_risk_threshold()
 
     # Create SHAP explainer (may fail on Windows due to App Control)
     # Only create for raw XGBoost model (SHAP doesn't work with calibrated wrapper)
@@ -243,10 +219,10 @@ def get_threshold() -> float:
     """Get the current decision threshold.
 
     Returns:
-        The optimal threshold from metrics.json or fallback.
+        The calibrated threshold loaded via core.config.get_risk_threshold().
     """
     _load_models()
-    return float(_model_cache.get("_threshold", FALLBACK_THRESHOLD))
+    return float(_model_cache.get("_threshold", get_risk_threshold()))
 
 
 def is_high_risk(order_id: int | str) -> tuple[bool, float]:

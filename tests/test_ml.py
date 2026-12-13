@@ -34,7 +34,7 @@ from ml.train import (
     train_isolation_forest,
     train_xgboost,
 )
-from optimizer.assumptions import C_FALSE, C_MISS
+from optimizer.assumptions import C_FALSE_DEFAULT
 from schemas import RiskResult
 
 
@@ -206,7 +206,7 @@ class TestThresholdSelection:
     """Tests for optimal threshold selection."""
 
     def test_select_optimal_threshold(self, sample_data: tuple) -> None:
-        """Test threshold selection by cost minimization."""
+        """Test threshold selection by cost break-even plus capacity constraint."""
         train_df, val_df, test_df = sample_data
         X_train, y_train, X_val, y_val, X_test, y_test, _ = prepare_features(
             train_df, val_df, test_df
@@ -215,7 +215,11 @@ class TestThresholdSelection:
         model = train_xgboost(X_train, y_train, X_val, y_val, use_gpu=False)
         calibrated_model, _, _ = calibrate_probabilities(model, X_val, y_val, X_test, y_test)
 
-        threshold, cost_curve = select_optimal_threshold(calibrated_model, X_val, y_val)
+        c_miss = 2500.0
+        c_false = C_FALSE_DEFAULT
+        threshold, cost_curve = select_optimal_threshold(
+            calibrated_model, X_val, y_val, c_miss=c_miss, c_false=c_false
+        )
 
         # Check threshold is valid
         assert 0.0 < threshold < 1.0
@@ -226,13 +230,40 @@ class TestThresholdSelection:
         assert "optimal_threshold" in cost_curve
         assert "c_miss" in cost_curve
         assert "c_false" in cost_curve
+        assert "cost_threshold" in cost_curve
+        assert "capacity_threshold" in cost_curve
 
-        # Costs should match C_MISS and C_FALSE
-        assert cost_curve["c_miss"] == C_MISS
-        assert cost_curve["c_false"] == C_FALSE
+        # Costs should match the explicitly supplied parameters
+        assert cost_curve["c_miss"] == c_miss
+        assert cost_curve["c_false"] == c_false
 
-        # Optimal threshold should match returned threshold
-        assert cost_curve["optimal_threshold"] == threshold
+        # Final threshold must satisfy both the cost break-even and capacity constraints
+        assert threshold == cost_curve["optimal_threshold"]
+        assert threshold >= cost_curve["cost_threshold"]
+        assert threshold >= cost_curve["capacity_threshold"]
+
+    def test_capacity_threshold_advances_past_tied_probabilities(self) -> None:
+        """A tied calibrated block must not exceed the planner review capacity."""
+        # 65% at 0.1, 25% at 0.4, 10% at 0.9: the 80th percentile falls inside
+        # the 0.4 block (flag rate 35%), so the threshold must move to 0.9.
+        probabilities = np.array([0.1] * 65 + [0.4] * 25 + [0.9] * 10)
+        model = MagicMock()
+        model.predict_proba.return_value = np.column_stack(
+            [1.0 - probabilities, probabilities]
+        )
+        y_val = np.array([0] * 65 + [1] * 25 + [1] * 10)
+
+        threshold, cost_curve = select_optimal_threshold(
+            model,
+            np.zeros((100, 1)),
+            y_val,
+            c_miss=1000.0,
+            c_false=10.0,
+            review_capacity_share=0.20,
+        )
+
+        assert cost_curve["capacity_threshold"] == 0.9
+        assert threshold == 0.9
 
 
 class TestTrainIsolationForest:
@@ -415,7 +446,13 @@ class TestIntegration:
         )
 
         # Select threshold
-        threshold, cost_curve = select_optimal_threshold(calibrated_model, X_val, y_val)
+        threshold, cost_curve = select_optimal_threshold(
+            calibrated_model,
+            X_val,
+            y_val,
+            c_miss=2500.0,
+            c_false=C_FALSE_DEFAULT,
+        )
 
         # Evaluate at threshold
         val_metrics = evaluate_model_at_threshold(calibrated_model, X_val, y_val, threshold, "val_")

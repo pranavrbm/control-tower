@@ -31,7 +31,7 @@ flowchart TD
     %% Runtime Pipeline
     subgraph Runtime[Runtime Pipeline]
         R1[Incoming Order] --> R2[Monitor Agent<br/>predict_risk + SHAP]
-        R2 -->|High Risk ≥ 0.35| R3[Investigator Agent<br/>Hybrid RAG Search]
+        R2 -->|High Risk ≥ calibrated threshold| R3[Investigator Agent<br/>Hybrid RAG Search]
         R2 -->|Low Risk| R4[Complete - No Action]
         R3 --> R5[Planner Agent<br/>MCP Tools + OR-Tools]
         R5 --> R6[HITL Approval Gate<br/>Approve / Reject / Request Changes]
@@ -236,7 +236,7 @@ All endpoints under `/api/v1` (currently mounted at root `/` for simplicity).
 ```bash
 curl -X POST http://localhost:8000/workflows/run \
   -H "Content-Type: application/json" \
-  -d '{"order_id": "0", "risk_threshold": 0.35, "max_budget_usd": 15000, "use_fake_llm": true}'
+  -d '{"order_id": "0", "max_budget_usd": 15000, "use_fake_llm": true}'
 ```
 
 ```json

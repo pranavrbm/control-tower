@@ -48,6 +48,7 @@ import numpy as np
 import pandas as pd
 import xgboost as xgb
 
+from core.config import get_risk_threshold
 from ml.data import FEATURE_COLUMNS
 from ml.predict import _load_models, _model_cache
 from ml.train import _IsotonicCalibratedModel, _PlattCalibratedModel, _XGBoostWrapper, load_data  # noqa: F401 - needed for unpickling
@@ -336,23 +337,8 @@ def create_weekly_batches(df: pd.DataFrame) -> list[pd.DataFrame]:
 
 
 def load_threshold() -> float:
-    """Load optimal threshold from models/metrics.json."""
-    metrics_path = Path("models/metrics.json")
-    if metrics_path.exists():
-        try:
-            with metrics_path.open() as f:
-                metrics = json.load(f)
-            threshold = metrics.get("optimal_threshold")
-            if threshold is not None:
-                log.info("Loaded optimal threshold %.3f from %s", threshold, metrics_path)
-                return float(threshold)
-        except (json.JSONDecodeError, OSError, KeyError, ValueError) as e:
-            log.warning("Failed to load threshold from %s: %s", metrics_path, e)
-
-    # Fallback from training default
-    fallback = 0.35
-    log.info("Using fallback threshold %.2f", fallback)
-    return fallback
+    """Load the calibrated risk threshold via the single config source."""
+    return get_risk_threshold()
 
 
 # =============================================================================
@@ -2050,6 +2036,7 @@ def _evaluate_old_no_mitigation(orders: list[dict[str, Any]]) -> dict[str, Any]:
 
 def _evaluate_old_always_expedite(orders: list[dict[str, Any]]) -> dict[str, Any]:
     """Evaluate always-expedite policy (old interface)."""
+    threshold = load_threshold()
     total_cost = 0.0
     total_penalty = 0.0
     total_delay_reduction = 0.0
@@ -2063,7 +2050,7 @@ def _evaluate_old_always_expedite(orders: list[dict[str, Any]]) -> dict[str, Any
         sla_penalty = order["sla_penalty_per_day_usd"]
         order_value = order["sales"]
 
-        if late_prob >= 0.35:  # noqa: PLR2004
+        if late_prob >= threshold:
             expedite_cost = 150.0 + 0.20 * order_value
             expedite_reduction = 3.0
 
@@ -2093,6 +2080,7 @@ def _evaluate_old_always_expedite(orders: list[dict[str, Any]]) -> dict[str, Any
 
 def _evaluate_old_control_tower(orders: list[dict[str, Any]], _use_fake_llm: bool = True) -> dict[str, Any]:  # noqa: PLR0915
     """Evaluate control tower policy (old interface - simplified)."""
+    threshold = load_threshold()
     total_cost = 0.0
     total_penalty = 0.0
     total_delay_reduction = 0.0
@@ -2105,7 +2093,7 @@ def _evaluate_old_control_tower(orders: list[dict[str, Any]], _use_fake_llm: boo
         base_delay = order["base_delay_days"]
         sla_penalty = order["sla_penalty_per_day_usd"]
 
-        if late_prob < 0.35:  # noqa: PLR2004
+        if late_prob < threshold:
             expected_penalty = late_prob * base_delay * sla_penalty
             total_penalty += expected_penalty
             latencies.append((time.perf_counter() - start) * 1000)

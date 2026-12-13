@@ -46,7 +46,12 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from ml.data import FEATURE_COLUMNS, TARGET_COLUMN
-from optimizer.assumptions import C_FALSE, C_MISS
+from optimizer.assumptions import (
+    C_FALSE_DEFAULT,
+    REVIEW_CAPACITY_SHARE,
+    compute_c_miss_from_train,
+    compute_cost_based_threshold,
+)
 
 log = logging.getLogger(__name__)
 
@@ -81,10 +86,8 @@ XGBOOST_CALIBRATED_PATH: Final[Path] = MODEL_DIR / "xgboost_calibrated.joblib"
 ISOLATION_FOREST_PATH: Final[Path] = MODEL_DIR / "isolation_forest.joblib"
 SHAP_SUMMARY_PATH: Final[Path] = Path("reports") / "shap_summary.png"
 CALIBRATION_PLOT_PATH: Final[Path] = Path("reports") / "calibration.png"
+COST_CURVE_PLOT_PATH: Final[Path] = Path("reports") / "cost_curve.png"
 METRICS_JSON_PATH: Final[Path] = MODEL_DIR / "metrics.json"
-
-# Default classification threshold (fallback when metrics.json is missing)
-DEFAULT_THRESHOLD: Final[float] = 0.35
 
 # Model version - increment when model format changes
 MODEL_VERSION: Final[str] = "2.0.0"
@@ -98,6 +101,13 @@ class CalibrationPlotParams:
     y_val: np.ndarray
     X_test: np.ndarray
     y_test: np.ndarray
+    output_path: Path
+
+
+@dataclass(frozen=True)
+class CostCurvePlotParams:
+    """Parameters for generating cost curve plot."""
+    cost_curve_data: dict[str, Any]
     output_path: Path
 
 
@@ -501,55 +511,219 @@ def generate_calibration_plot(params: CalibrationPlotParams) -> None:
         params.output_path.write_text(f"Calibration plot generation failed: {e}")
 
 
-def select_optimal_threshold(
+def generate_cost_curve_plot(params: CostCurvePlotParams) -> None:
+    """Generate and save a cost-curve plot showing expected cost and flag rate.
+
+    Args:
+        params: CostCurvePlotParams with cost_curve_data and output_path.
+    """
+    try:
+        data = params.cost_curve_data
+        thresholds = data["thresholds"]
+        costs = data["costs"]
+        flag_rates = data["flag_rates"]
+        optimal_threshold = data["optimal_threshold"]
+        min_cost_threshold = data["min_cost_threshold"]
+        cost_threshold = data["cost_threshold"]
+        capacity_threshold = data["capacity_threshold"]
+        capacity_target = 1.0 - data["review_capacity_share"]
+
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
+
+        # Cost vs threshold
+        ax1.plot(thresholds, costs, "b-", label="Expected cost (C_miss*FN + C_false*FP)")
+        ax1.axvline(
+            optimal_threshold,
+            color="red",
+            linestyle="--",
+            label=f"Final ({optimal_threshold:.3f})",
+        )
+        ax1.axvline(
+            min_cost_threshold,
+            color="orange",
+            linestyle=":",
+            label=f"Cost-curve minimum ({min_cost_threshold:.3f})",
+        )
+        ax1.axvline(
+            cost_threshold,
+            color="green",
+            linestyle="-.",
+            label=f"Cost break-even ({cost_threshold:.3f})",
+        )
+        ax1.axvline(
+            capacity_threshold,
+            color="purple",
+            linestyle="-.",
+            label=f"Capacity quantile ({capacity_threshold:.3f})",
+        )
+        ax1.set_xlabel("Decision Threshold")
+        ax1.set_ylabel("Expected Cost (USD)")
+        ax1.set_title("Cost Curve")
+        ax1.legend()
+        ax1.grid(True, alpha=0.3)
+
+        # Flag rate vs threshold
+        ax2.plot(thresholds, flag_rates, "g-", label="Flag rate")
+        ax2.axvline(
+            optimal_threshold,
+            color="red",
+            linestyle="--",
+            label=f"Final ({optimal_threshold:.3f})",
+        )
+        ax2.axvline(
+            capacity_threshold,
+            color="purple",
+            linestyle="-.",
+            label=f"Capacity quantile ({capacity_threshold:.3f})",
+        )
+        ax2.axhline(
+            capacity_target,
+            color="gray",
+            linestyle=":",
+            label=f"Capacity target ({capacity_target * 100:.0f}%)",
+        )
+        ax2.set_xlabel("Decision Threshold")
+        ax2.set_ylabel("Flag Rate")
+        ax2.set_title("Flag Rate vs Threshold")
+        ax2.legend()
+        ax2.grid(True, alpha=0.3)
+
+        plt.tight_layout()
+        params.output_path.parent.mkdir(parents=True, exist_ok=True)
+        plt.savefig(params.output_path, dpi=150, bbox_inches="tight")
+        plt.close()
+
+        log.info("Saved cost curve plot to %s", params.output_path)
+    except Exception as e:
+        log.warning("Failed to generate cost curve plot: %s", e)
+        params.output_path.parent.mkdir(parents=True, exist_ok=True)
+        params.output_path.write_text(f"Cost curve plot generation failed: {e}")
+
+
+def _capacity_adjusted_threshold(
+    probabilities: np.ndarray,
+    review_capacity_share: float,
+) -> tuple[float, float]:
+    """Return a quantile threshold that respects the review-capacity flag rate.
+
+    Calibrated probabilities are often tied (isotonic regression produces long
+    constant blocks), so a raw quantile can fall inside a block and flag more
+    orders than planners can review. This advances to the next distinct
+    probability until the validation flag rate is at or below the capacity share.
+
+    Args:
+        probabilities: Calibrated validation probabilities.
+        review_capacity_share: Share of orders planners can review, in (0, 1).
+
+    Returns:
+        Tuple of (capacity_threshold, capacity_quantile).
+    """
+    capacity_quantile = 1.0 - review_capacity_share
+    raw_threshold = float(np.quantile(probabilities, capacity_quantile))
+    unique_probas = np.unique(probabilities)
+    position = int(np.searchsorted(unique_probas, raw_threshold, side="left"))
+
+    while position < len(unique_probas):
+        threshold = float(unique_probas[position])
+        if float(np.mean(probabilities >= threshold)) <= review_capacity_share:
+            return threshold, capacity_quantile
+        position += 1
+
+    # Every observed probability exceeds the cap; fall back to a threshold just
+    # below 1.0 so the decision remains a valid probability threshold.
+    return float(np.nextafter(1.0, 0.0)), capacity_quantile
+
+
+def select_optimal_threshold(  # noqa: PLR0913 - explicit cost parameters are part of the API
     calibrated_model: Any,
     X_val: np.ndarray,  # noqa: N803
     y_val: np.ndarray,
-    c_miss: float = C_MISS,
-    c_false: float = C_FALSE,
+    *,
+    c_miss: float | None = None,
+    c_false: float = C_FALSE_DEFAULT,
+    review_capacity_share: float = REVIEW_CAPACITY_SHARE,
 ) -> tuple[float, dict[str, Any]]:
-    """Select optimal decision threshold by minimizing expected cost on validation split.
+    """Select a decision threshold from cost break-even and review capacity.
 
-    Cost = C_miss * FN + C_false * FP
+    The final threshold is the maximum of:
+    1. Cost-based break-even threshold: C_false / (C_false + C_miss)
+    2. Capacity-based threshold: (1 - REVIEW_CAPACITY_SHARE) quantile of calibrated
+       validation probabilities
+
+    C_miss is derived from the TRAIN split as
+    penalty_rate * avg_expected_delay_days * avg_order_value unless provided.
+    C_false defaults to 10 USD (illustrative assumption, no source).
 
     Args:
         calibrated_model: Calibrated model with predict_proba method.
         X_val: Validation features.
         y_val: Validation labels.
-        c_miss: Cost of a false negative (missed late delivery).
+        c_miss: Cost of a false negative. If None, derived from the TRAIN split.
         c_false: Cost of a false positive (unnecessary investigation).
+        review_capacity_share: Share of orders planners can review, in (0, 1).
 
     Returns:
         Tuple of (optimal_threshold, cost_curve_data).
-    """
-    log.info("Selecting optimal threshold on validation split (C_miss=%.0f, C_false=%.0f)...", c_miss, c_false)
 
+    Raises:
+        ValueError: If review_capacity_share is outside (0, 1).
+    """
+    if not 0.0 < review_capacity_share < 1.0:
+        raise ValueError(
+            f"review_capacity_share must be in (0, 1), got {review_capacity_share}"
+        )
+
+    resolved_c_miss = compute_c_miss_from_train() if c_miss is None else c_miss
+
+    # Cost-based break-even threshold
+    cost_threshold = compute_cost_based_threshold(resolved_c_miss, c_false)
+
+    # Calibrated validation probabilities
     val_proba = calibrated_model.predict_proba(X_val)[:, 1]
 
-    # Evaluate cost across threshold grid
+    # Capacity-based threshold: (1 - REVIEW_CAPACITY_SHARE) quantile, advanced
+    # past tied calibrated probabilities so the flag rate honors the cap.
+    capacity_threshold, capacity_quantile = _capacity_adjusted_threshold(
+        val_proba, review_capacity_share
+    )
+
+    # Final threshold is the higher (more conservative) of the two
+    optimal_threshold = max(cost_threshold, capacity_threshold)
+
+    log.info(
+        "Threshold selection: cost_break_even=%.4f, capacity=%.4f (quantile=%.2f), final=%.4f",
+        cost_threshold,
+        capacity_threshold,
+        capacity_quantile,
+        optimal_threshold,
+    )
+
+    # Evaluate cost across threshold grid for the cost curve (diagnostic)
     thresholds = np.linspace(0.01, 0.99, 99)
     costs = []
     fns = []
     fps = []
+    flag_rates = []
 
     for thresh in thresholds:
         y_pred = (val_proba >= thresh).astype(int)
         tn, fp, fn, tp = confusion_matrix(y_val, y_pred, labels=[0, 1]).ravel()
-        cost = c_miss * fn + c_false * fp
+        cost = resolved_c_miss * fn + c_false * fp
         costs.append(cost)
         fns.append(fn)
         fps.append(fp)
+        flag_rates.append(float(np.mean(y_pred)))
 
-    # Find threshold minimizing cost
+    # Find threshold minimizing cost on the grid (for reference only)
     min_cost_idx = np.argmin(costs)
-    optimal_threshold = float(thresholds[min_cost_idx])
+    min_cost_threshold = float(thresholds[min_cost_idx])
     min_cost = costs[min_cost_idx]
     min_fn = fns[min_cost_idx]
     min_fp = fps[min_cost_idx]
 
     log.info(
-        "Optimal threshold: %.3f (cost=%.2f, FN=%d, FP=%d)",
-        optimal_threshold,
+        "Cost-curve minimum: threshold=%.3f (cost=%.2f, FN=%d, FP=%d)",
+        min_cost_threshold,
         min_cost,
         min_fn,
         min_fp,
@@ -560,11 +734,17 @@ def select_optimal_threshold(
         "costs": costs,
         "false_negatives": fns,
         "false_positives": fps,
+        "flag_rates": flag_rates,
         "optimal_threshold": optimal_threshold,
+        "min_cost_threshold": min_cost_threshold,
         "min_cost": float(min_cost),
         "min_fn": int(min_fn),
         "min_fp": int(min_fp),
-        "c_miss": c_miss,
+        "cost_threshold": cost_threshold,
+        "capacity_threshold": capacity_threshold,
+        "capacity_quantile": capacity_quantile,
+        "review_capacity_share": review_capacity_share,
+        "c_miss": resolved_c_miss,
         "c_false": c_false,
     }
 
@@ -730,12 +910,26 @@ def save_artifacts(params: SaveArtifactsParams) -> None:
     log.info("Saved calibrated model to %s", XGBOOST_CALIBRATED_PATH)
     log.info("Saved IsolationForest to %s", ISOLATION_FOREST_PATH)
 
+    # Extract cost parameters from cost_curve_data
+    cost_data = params.cost_curve_data
+
     # Save metrics.json with threshold and version
     metrics_data = {
         "model_version": MODEL_VERSION,
         "optimal_threshold": params.optimal_threshold,
-        "c_miss": C_MISS,
-        "c_false": C_FALSE,
+        "cost_based_threshold": cost_data["cost_threshold"],
+        "capacity_threshold": cost_data["capacity_threshold"],
+        "review_capacity_share": cost_data["review_capacity_share"],
+        "c_miss": cost_data["c_miss"],
+        "c_false": cost_data["c_false"],
+        "val_flag_rate": params.val_metrics_at_thresh["val_flag_rate"],
+        "val_precision": params.val_metrics_at_thresh["val_precision"],
+        "val_recall": params.val_metrics_at_thresh["val_recall"],
+        "val_f1": params.val_metrics_at_thresh["val_f1"],
+        "test_flag_rate": params.test_metrics_at_thresh["test_flag_rate"],
+        "test_precision": params.test_metrics_at_thresh["test_precision"],
+        "test_recall": params.test_metrics_at_thresh["test_recall"],
+        "test_f1": params.test_metrics_at_thresh["test_f1"],
         "val_calibration": params.val_calibration_metrics,
         "test_calibration": params.test_calibration_metrics,
         "val_metrics_at_threshold": params.val_metrics_at_thresh,
@@ -756,8 +950,17 @@ def log_to_mlflow(params: LogToMLflowParams) -> None:
             # Log parameters
             mlflow.log_params(params.params)
             mlflow.log_param("model_version", MODEL_VERSION)
-            mlflow.log_param("c_miss", C_MISS)
-            mlflow.log_param("c_false", C_FALSE)
+            mlflow.log_param("c_miss", params.cost_curve_data["c_miss"])
+            mlflow.log_param("c_false", params.cost_curve_data["c_false"])
+            mlflow.log_param(
+                "cost_based_threshold", params.cost_curve_data["cost_threshold"]
+            )
+            mlflow.log_param(
+                "capacity_threshold", params.cost_curve_data["capacity_threshold"]
+            )
+            mlflow.log_param(
+                "review_capacity_share", params.cost_curve_data["review_capacity_share"]
+            )
             mlflow.log_param("optimal_threshold", params.cost_curve_data["optimal_threshold"])
 
             # Log calibration metrics
@@ -843,8 +1046,34 @@ def train_pipeline() -> dict[str, Any]:
         output_path=CALIBRATION_PLOT_PATH,
     ))
 
-    # Select optimal threshold on validation split
-    optimal_threshold, cost_curve_data = select_optimal_threshold(calibrated_model, X_val, y_val)
+    # Derive cost assumptions (single source of truth) and report the break-even probability
+    derived_c_miss = compute_c_miss_from_train()
+    break_even_probability = compute_cost_based_threshold(derived_c_miss, C_FALSE_DEFAULT)
+    log.info(
+        "Cost assumptions: c_miss=$%.2f, c_false=$%.2f, break-even=%.4f, capacity share=%.2f",
+        derived_c_miss,
+        C_FALSE_DEFAULT,
+        break_even_probability,
+        REVIEW_CAPACITY_SHARE,
+    )
+
+    # Select decision threshold: max(cost break-even, review-capacity quantile)
+    optimal_threshold, cost_curve_data = select_optimal_threshold(
+        calibrated_model,
+        X_val,
+        y_val,
+        c_miss=derived_c_miss,
+        c_false=C_FALSE_DEFAULT,
+        review_capacity_share=REVIEW_CAPACITY_SHARE,
+    )
+
+    # Generate cost-curve plot
+    generate_cost_curve_plot(
+        CostCurvePlotParams(
+            cost_curve_data=cost_curve_data,
+            output_path=COST_CURVE_PLOT_PATH,
+        )
+    )
 
     # Evaluate at optimal threshold
     val_metrics_at_thresh = evaluate_model_at_threshold(calibrated_model, X_val, y_val, optimal_threshold, "val_")
@@ -915,6 +1144,12 @@ def train_pipeline() -> dict[str, Any]:
         "val_metrics_at_threshold": val_metrics_at_thresh,
         "test_metrics_at_threshold": test_metrics_at_thresh,
         "optimal_threshold": optimal_threshold,
+        "cost_based_threshold": cost_curve_data["cost_threshold"],
+        "capacity_threshold": cost_curve_data["capacity_threshold"],
+        "review_capacity_share": cost_curve_data["review_capacity_share"],
+        "break_even_probability": break_even_probability,
+        "c_miss": cost_curve_data["c_miss"],
+        "c_false": cost_curve_data["c_false"],
         "model_version": MODEL_VERSION,
         "best_iteration": xgboost_model.best_iteration,
         "use_gpu": use_gpu,

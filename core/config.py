@@ -18,14 +18,14 @@ METRICS_JSON_PATH: Path = Path("models/metrics.json")
 
 
 def get_risk_threshold() -> float:
-    """Load optimal risk threshold from models/metrics.json.
+    """Load the calibrated risk threshold from models/metrics.json.
 
-    Reads the calibrated model's optimal threshold (selected by minimizing
-    C_miss * FN + C_false * FP on validation split). Falls back to 0.35
-    if the file is missing, invalid, or doesn't contain the threshold key.
+    The training pipeline writes ``optimal_threshold``, derived as the higher of
+    the cost break-even threshold and the planner review-capacity quantile.
+    This is the single fallback used when the file is missing or invalid.
 
     Returns:
-        Optimal probability threshold for high-risk classification.
+        Probability threshold for high-risk classification.
     """
     if METRICS_JSON_PATH.exists():
         try:
