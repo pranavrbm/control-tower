@@ -23,25 +23,27 @@ Electronic component distributors (like Arrow Electronics) face constant supply 
 ```mermaid
 flowchart TD
     %% Data Ingestion
-    subgraph Ingestion[Data Ingestion]
-        D1[DataCo/USAID Shipment Data] --> D2[Feature Engineering]
-        D2 --> D3[XGBoost Training + MLflow]
+    subgraph Ingestion[Data Ingestion & Training]
+        D1[DataCo Shipment Data<br/>USAID SCMS Vendor Data] --> D2[Feature Engineering<br/>ml/data.py]
+        D2 --> D3[XGBoost Training + Isotonic Calibration<br/>MLflow Tracking]
+        D2 --> D4[ChromaDB Vector Index<br/>BM25 Index + Cross-Encoder Reranker]
+        D2 --> D5[Supplier Parquet Index<br/>MCP Server]
     end
 
     %% Runtime Pipeline
     subgraph Runtime[Runtime Pipeline]
-        R1[Incoming Order] --> R2[Monitor Agent<br/>predict_risk + SHAP]
-        R2 -->|High Risk ≥ calibrated threshold| R3[Investigator Agent<br/>Hybrid RAG Search]
-        R2 -->|Low Risk| R4[Complete - No Action]
-        R3 --> R5[Planner Agent<br/>MCP Tools + OR-Tools CP-SAT]
-        R5 --> R6[HITL Approval Gate<br/>Approve / Reject / Request Changes]
-        R6 -->|Approve| R7[Executor Agent<br/>Execute Mitigation (simulated)]
+        R1[Incoming Order<br/>POST /workflows/run] --> R2[Monitor Agent<br/>predict_risk + SHAP Drivers]
+        R2 -->|Risk ≥ Threshold (0.844)| R3[Investigator Agent<br/>Hybrid RAG: ChromaDB + BM25 + Rerank]
+        R2 -->|Risk < Threshold| R4[Complete - Auto Close]
+        R3 --> R5[Planner Agent<br/>MCP Tools + OR-Tools CP-SAT Optimizer]
+        R5 --> R6[HITL Approval Gate<br/>interrupt → POST /approve]
+        R6 -->|Approve| R7[Executor Agent<br/>Simulated Execution + Summary]
         R6 -->|Reject| R8[Close - No Mitigation]
         R6 -->|Request Changes| R5
     end
 
     %% Observability
-    subgraph Observability[Observability]
+    subgraph Observability[Observability & Tracing]
         O1[Langfuse v4 Tracing] -.-> R2
         O1 -.-> R3
         O1 -.-> R5
@@ -49,15 +51,17 @@ flowchart TD
         O1 -.-> R7
         O2[MLflow Experiment Tracking] -.-> D3
         O3[Structured JSON Logs + Correlation IDs] -.-> Runtime
+        O4[Streamlit Dashboard] -.-> R1
     end
 
     %% Infrastructure
     subgraph Infra[Infrastructure]
-        I1[FastAPI /api/v1] --> I2[PostgreSQL + SQLAlchemy 2.0]
-        I1 --> I3[RabbitMQ Event Bus]
-        I4[Streamlit Dashboard] --> I1
+        I1[FastAPI /api/v1<br/>POST /workflows/run, /approve] --> I2[PostgreSQL + SQLAlchemy 2.0<br/>Alembic Migrations]
+        I1 --> I3[RabbitMQ Event Bus<br/>InMemoryEventBus (dev)]
+        I4[Streamlit Dashboard<br/>Port 8501] --> I1
         I5[Docker Compose] --> I1
         I5 --> I4
+        I6[MCP Server<br/>Supplier Search, Cost Estimation] --> I1
     end
 
     classDef agent fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px;
@@ -66,10 +70,23 @@ flowchart TD
     classDef infra fill:#fce4ec,stroke:#c2185b,stroke-width:2px;
 
     class R2,R3,R5,R6,R7 agent;
-    class D1,D2,D3 data;
-    class O1,O2,O3 obs;
-    class I1,I2,I3,I4,I5 infra;
+    class D1,D2,D3,D4,D5 data;
+    class O1,O2,O3,O4 obs;
+    class I1,I2,I3,I4,I5,I6 infra;
 ```
+
+### Pipeline Overview
+
+| Stage | Technology | Purpose | Status |
+|-------|------------|---------|--------|
+| **Risk Scoring** | XGBoost + Isotonic Calibration + SHAP | Predict late delivery probability; top-3 SHAP drivers | ✅ Built |
+| **Root-Cause Synthesis** | ChromaDB + BM25 + Cross-Encoder Reranker (ms-marco-MiniLM-L-6-v2) | Hybrid retrieval of disruption news; LLM synthesis | ✅ Built |
+| **Mitigation Planning** | OR-Tools CP-SAT optimizer | Cost-optimal alternative sourcing under budget/capacity constraints | ✅ Built |
+| **Agent Orchestration** | LangGraph (Monitor → Investigator → Planner → HITL → Executor) | Stateful, checkpointed, interruptible workflow | ✅ Built |
+| **Human-in-the-Loop** | LangGraph `interrupt` + FastAPI `/approve` | Approve / Reject / Request Changes with audit trail | ✅ Built |
+| **Observability** | Langfuse v4 + MLflow | Full trace spans, token counts, latency, experiment history | ✅ Built |
+| **API & UI** | FastAPI + Streamlit | REST endpoints, real-time dashboard, event streaming | ✅ Built |
+| **MCP Tools** | FastMCP (Supplier Search, Cost Estimation, News Search) | Standardized tool interface for agents | ✅ Built |
 
 ### Pipeline Overview
 
@@ -101,7 +118,7 @@ flowchart TD
 | **Optimizer All Orders** (no flag gate) | $75,250.00 | $463,014.04 | $538,264.04 | 27,079 | 1,505 | 1.000 | 1.000 | +$906.66 | [$167.30, $2,230.76] |
 | **Oracle** (upper bound, NOT DEPLOYABLE) | $52,800.00 | $463,014.04 | $515,814.04 | 14,898 | 1,056 | 1.000 | 0.000 | +$1,556.45 | [$503.01, $3,431.59] |
 
-> **Headline Result**: The **Full System (OR-Tools CP-SAT optimizer)** achieves a net benefit of **$166.23** vs. no action (95% CI: $9.95 to $457.96) at the base 10% penalty rate, beating all deployable baselines. It mitigates only 134 of 5,025 flagged orders, avoiding wasteful expedite spend. **Optimizer All Orders** (no flag gate) achieves higher net benefit (+$906.66) but with 1.000 false alert rate since it has no flag gate.
+> **Headline Result**: The **Full System (OR-Tools CP-SAT optimizer)** achieves a net benefit of **$166.23** vs. no action (95% CI: $9.95 to $457.96) at the base 10% penalty rate, beating all deployable baselines. It mitigates only **134 of 5,025 flagged orders**, avoiding wasteful expedite spend. **Optimizer All Orders** (no flag gate) achieves higher net benefit (+$906.66) but with 1.000 false alert rate since it has no flag gate.
 
 **Break-even penalty rate** (where full_system first beats no_action):
 - At effectiveness=1.0, fixed-fee multiplier=1.0: **0.10** (10% of order value per day)
@@ -126,7 +143,7 @@ flowchart TD
 ## 📁 Key Artifacts (in `docs/results/`)
 
 | File | Description |
-|------|-------------|
+|:-----|-------------|
 | `backtest_table.md` | Full policy comparison table (Markdown) |
 | `backtest_summary.json` | Complete JSON with all metrics, bootstrap CIs, sensitivity grid, weekly breakdown |
 | `calibration.png` | Isotonic calibration curve (reliability diagram) |
@@ -218,13 +235,16 @@ docker compose down
 **Services:**
 
 | Service | Port | Command | Health Check |
-|---------|------|---------|--------------|
+|:-------:|:----:|---------|--------------|
 | `api` | 8000 | `uvicorn api.main:app --host 0.0.0.0 --port 8000` | `GET /health` |
 | `dashboard` | 8501 | `streamlit run dashboard/app.py --server.port 8501 --server.address 0.0.0.0` | Depends on `api:service_healthy` |
 
 **Volumes:**
-- `./data:/app/data` — Shipment CSVs, processed data
-- `./models:/app/models` — XGBoost model, preprocessor, isolation forest
+
+| Host Path | Container Path | Purpose |
+|:----------|:--------------:|---------|
+| `./data` | `/app/data` | Shipment CSVs, processed data |
+| `./models` | `/app/models` | XGBoost model, preprocessor, isolation forest |
 
 ---
 
@@ -233,7 +253,7 @@ docker compose down
 Copy `.env.example` to `.env` and set:
 
 | Variable | Required | Default | Description |
-|----------|----------|---------|-------------|
+|----------|:--------:|:-------:|-------------|
 | `LLM_PROVIDER` | Yes | `gemini` | `gemini` or `groq` |
 | `GEMINI_API_KEY` | If Gemini | — | Google AI Studio key |
 | `GROQ_API_KEY` | If Groq | — | Groq Cloud key |
@@ -250,7 +270,7 @@ Copy `.env.example` to `.env` and set:
 
 ## 📡 API Endpoints Reference
 
-All endpoints are mounted at **root `/`** (no `/api/v1` prefix in current build; [PLANNED] for future versioning).
+All endpoints are mounted at **root `/`** (no `/api/v1` prefix; versioning planned for future).
 
 | Method | Endpoint | Description | Request Body | Response |
 |--------|----------|-------------|--------------|----------|
@@ -401,10 +421,10 @@ uv run pytest tests/test_scaffold.py tests/test_llm_and_schemas.py tests/test_op
 ## ⚠️ Data Sources & Assumptions (Critical for Interpretation)
 
 | Component | Source | Nature |
-|-----------|--------|--------|
+|:----------|:-------|:-------|
 | **Order Data (DataCo)** | `DataCoSupplyChainDataset.csv` (Kaggle) | **Real retail orders used as a proxy** for electronic component shipments |
 | **Vendor Statistics (USAID SCMS)** | `SCMS_Delivery_History_Dataset.csv` | **Real pharmaceutical vendor statistics used only as a vendor-reliability proxy** (on-time rates, lead times, cost multipliers) |
-| **Disruption News** | `rag/ingest.py::generate_synthetic_news()` | **Hand-written simulated scenarios** (50 events, placeholder URLs `example.com`); no live news feed built |
+| **Disruption News** | `rag/ingest.py::generate_synthetic_news()` | **Hand-written simulated scenarios** (53 events, placeholder URLs `simulated://scenario/N`); no live news feed built |
 | **Costs, Penalties, Budgets, Stock Availability, Action Effects** | `optimizer/assumptions.py`, `optimizer/options.py` | **Assumptions, not observed facts** — illustrative assumptions with no source, not calibrated to real operations |
 | **Executor Agent** | `agents/nodes.py::executor_node()` | **Simulated** — marks plan `EXECUTED`, writes summary; no real dispatch integration |
 | **Workflow State** | `agents/state.py`, in-memory `_workflows` dict | **In memory only** — not persisted to PostgreSQL (PostgreSQL schema exists but not wired for workflow persistence) |
