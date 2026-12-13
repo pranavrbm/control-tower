@@ -49,7 +49,6 @@ This ensures decisions vary with order value and risk.
 | `ALTERNATE_SUPPLIER_VARIABLE_RATE` | N/A (computed per supplier) | **New formula**: Variable cost = `max(0, unit_cost_multiplier - 1) * order_value_usd`. Only the cost premium above the pool median is charged. |
 | `ALTERNATE_SUPPLIER_DELAY_REDUCTION_DAYS` | N/A (computed per supplier) | **New formula**: Delay reduction = `expected_delay_days_if_late * relative_improvement`, where `relative_improvement = max(0, (pool_late_rate - vendor_late_rate) / pool_late_rate)` capped at 0.8. Computed from USAID SCMS vendor data only. |
 | `ALTERNATE_SUPPLIER_CONFIDENCE` | 0.75 | Qualification risk and capacity uncertainty lower confidence vs expedite. |
-| `ALTERNATE_SUPPLIER_FIXED_FEE_USD` | $1,000.00 | Qualification/switching costs: quality audits, first-article inspection, contract setup. |
 
 **Key Changes from Legacy Model:**
 - **Cost**: Legacy used fixed `variable_rate * order_value_usd` (15%). New model uses supplier-specific `unit_cost_multiplier` from USAID SCMS data: cost = `fixed_fee + max(0, unit_cost_multiplier - 1) * order_value_usd`. If a supplier's cost multiplier ≤ 1.0 (at or below pool median), variable cost is $0.
