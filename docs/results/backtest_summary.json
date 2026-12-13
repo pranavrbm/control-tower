@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-13T13:30:36.440576+00:00",
+  "generated_at": "2026-12-13T13:46:06.744190+00:00",
   "config": {
     "weekly_budget_usd": 50000.0,
     "penalty_rate_base": 0.1,
@@ -608,7 +608,7 @@
         "model_flagging_fixed": 880624.4542743724,
         "full_system": 507237.76446242817,
         "optimizer_all_orders": 425807.6242525172,
-        "oracle": 387505.85774744925
+        "oracle": 387641.3340017798
       }
     },
     {
@@ -863,7 +863,7 @@
         "model_flagging_fixed": 2601551.5874365456,
         "full_system": 2276793.2577500185,
         "optimizer_all_orders": 1180472.2863421692,
-        "oracle": 740942.5812216719
+        "oracle": 739724.2156704178
       }
     },
     {
@@ -892,7 +892,7 @@
         "lookup_flagging": 3275846.6218047393,
         "model_flagging_fixed": 3279926.587436511,
         "full_system": 2656075.636390333,
-        "optimizer_all_orders": 2510987.8321782844,
+        "optimizer_all_orders": 2508550.843966764,
         "oracle": 2374700.759956363
       }
     },
@@ -1161,7 +1161,7 @@
         "always_expedite_flagged": 6275375.689303125,
         "lookup_flagging": 7473736.674465567,
         "model_flagging_fixed": 10157387.711794589,
-        "full_system": 10476044.750334574,
+        "full_system": 10476044.750334576,
         "optimizer_all_orders": 9906524.862431007,
         "oracle": 9350545.514825452
       }

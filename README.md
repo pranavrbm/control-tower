@@ -98,9 +98,10 @@ flowchart TD
 | **Lookup Flagging** (shipping mode) | $1,876,549.94 | $279,859.34 | **$2,156,409.27** | 9,511 | 9,511 | 0.539 | 0.121 | -$46,731.96 | [-$53,539.72, -$38,963.26] |
 | **Model Flag + Fixed Expedite** | $987,439.55 | $458,497.41 | **$1,445,936.95** | 5,025 | 5,025 | 0.318 | 0.024 | -$25,816.25 | [-$29,727.96, -$21,395.37] |
 | **Full System (optimizer)** | **$6,700.00** | **$557,463.73** | **$564,163.73** | 5,025 | **134** | 0.318 | 0.024 | **+$166.23** | **[$9.95, $457.96]** |
+| **Optimizer All Orders** (no flag gate) | $75,250.00 | $463,014.04 | $538,264.04 | 27,079 | 1,505 | 1.000 | 1.000 | +$906.66 | [$167.30, $2,230.76] |
 | **Oracle** (upper bound, NOT DEPLOYABLE) | $52,800.00 | $463,014.04 | $515,814.04 | 14,898 | 1,056 | 1.000 | 0.000 | +$1,556.45 | [$503.01, $3,431.59] |
 
-> **Headline Result**: The **Full System (OR-Tools CP-SAT optimizer)** achieves a net benefit of **$166.23** vs. no action (95% CI: $9.95 to $457.96) at the base 10% penalty rate, beating all deployable baselines. It mitigates only 134 of 5,025 flagged orders, avoiding wasteful expedite spend.
+> **Headline Result**: The **Full System (OR-Tools CP-SAT optimizer)** achieves a net benefit of **$166.23** vs. no action (95% CI: $9.95 to $457.96) at the base 10% penalty rate, beating all deployable baselines. It mitigates only 134 of 5,025 flagged orders, avoiding wasteful expedite spend. **Optimizer All Orders** (no flag gate) achieves higher net benefit (+$906.66) but with 1.000 false alert rate since it has no flag gate.
 
 **Break-even penalty rate** (where full_system first beats no_action):
 - At effectiveness=1.0, fixed-fee multiplier=1.0: **0.10** (10% of order value per day)
@@ -108,12 +109,12 @@ flowchart TD
 - At effectiveness=0.5, fixed-fee multiplier=1.0: **0.10** (10%)
 - Full range: **0.05–0.10** depending on effectiveness and fixed-fee assumptions. See `docs/results/break_even.png`.
 
-**Dominance**: `full_system` BEATS all other deployable policies (lower net total cost). `oracle` is an upper bound (knows true labels) and is NOT DEPLOYABLE.
+**Dominance**: `full_system` BEATS all other deployable policies (lower net total cost). **Best deployable policy: full_system** (net cost: $564,163.73). `oracle` is an upper bound (knows true labels) and is NOT DEPLOYABLE.
 
 ### Model Performance
 - **Model AUC (test)**: 0.7621
 - **Shipping-Mode Lookup AUC (test)**: 0.7092
-- **Calibrated risk threshold** (from `models/metrics.json`): **0.8444**
+- **Calibrated risk threshold** (from `models/metrics.json`): **0.844**
 - **TRAIN Late Rates by Shipping Mode** (lookup threshold 50%):
   - First Class: 95.6%
   - Second Class: 77.0%

@@ -205,12 +205,12 @@ async def monitor_node(state: ControlTowerState) -> ControlTowerState:
         error_msg = f"Risk model unavailable: {e}"
         log.exception(error_msg)
 
-        output_data = {"risk_model_unavailable": True}
+        error_output_data: dict[str, Any] = {"risk_model_unavailable": True}
         trace = _create_trace(
             agent_name=agent_name,
             run_id=run_id,
             input_data=input_data,
-            output_data=output_data,
+            output_data=error_output_data,
             tools_used=tools_used,
             llm_calls=llm_calls,
             tokens_used=tokens_used,
@@ -223,7 +223,7 @@ async def monitor_node(state: ControlTowerState) -> ControlTowerState:
 
         # Mark state as risk model unavailable - downstream should short-circuit
         state["order_details"] = order_details if "order_details" in locals() else {}
-        state["risk_result"] = None
+        # Don't set risk_result when model is unavailable (TypedDict total=False)
         state["risk_model_unavailable"] = True
         state["traces"] = state.get("traces", []) + [trace]
         return state

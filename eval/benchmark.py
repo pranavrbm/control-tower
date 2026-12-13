@@ -327,7 +327,7 @@ def _load_train_late_rates() -> dict[str, float]:
     """
     train_df, _, _ = load_data()
     late_rates = train_df.groupby("shipping_mode")["late_delivery_risk"].mean()
-    return late_rates.to_dict()
+    return {str(k): float(v) for k, v in late_rates.to_dict().items()}
 
 
 def _get_high_risk_modes(
@@ -345,7 +345,8 @@ def _compute_lookup_auc(train_late_rates: dict[str, float], test_df: pd.DataFram
     high_risk_modes = _get_high_risk_modes(train_late_rates)
     test_df = test_df.copy()
     test_df["lookup_flag"] = test_df["shipping_mode"].isin(high_risk_modes).astype(int)
-    return roc_auc_score(test_df["late_delivery_risk"], test_df["lookup_flag"])
+    auc = roc_auc_score(test_df["late_delivery_risk"], test_df["lookup_flag"])
+    return float(auc)
 
 
 # =============================================================================
@@ -1170,7 +1171,7 @@ def compute_action_usage(
     # Re-run full_system and oracle on full data to capture selected options
     # We need to collect all selected options across all batches
 
-    action_usage: dict[str, dict[str, dict]] = {
+    action_usage: dict[str, dict[str, dict[str, Any]]] = {
         "full_system": {},
         "oracle": {},
     }
@@ -1582,15 +1583,17 @@ def run_sensitivity_analysis(  # noqa: PLR0913, PLR0917
     late_sample_size = int(sample_size * len(late_orders) / len(all_orders))
     on_time_sample_size = sample_size - late_sample_size
 
-    sampled_late = (
-        rng.choice(late_orders, size=late_sample_size, replace=False) if late_orders else []
+    sampled_late_indices: np.ndarray = (
+        rng.choice(len(late_orders), size=late_sample_size, replace=False) if late_orders else np.array([], dtype=int)
     )
-    sampled_on_time = (
-        rng.choice(on_time_orders, size=on_time_sample_size, replace=False)
+    sampled_on_time_indices: np.ndarray = (
+        rng.choice(len(on_time_orders), size=on_time_sample_size, replace=False).astype(int)
         if on_time_orders
-        else []
+        else np.array([], dtype=int)
     )
-    sampled_orders = list(sampled_late) + list(sampled_on_time)
+    sampled_late = [late_orders[i] for i in sampled_late_indices]
+    sampled_on_time = [on_time_orders[i] for i in sampled_on_time_indices]
+    sampled_orders = sampled_late + sampled_on_time
     sampled_order_ids = {o.order_id for o in sampled_orders}
     sampled_decision_inputs = [d for d in all_decision_inputs if d.order_id in sampled_order_ids]
 
@@ -1752,6 +1755,12 @@ def print_results_table(
     print("CONTROL TOWER - BACKTEST EVALUATION REPORT (Realized Outcomes)")
     print("=" * 180)
 
+    def _fmt_flag_metric(policy: str, value: int | float, is_float: bool = False) -> str:
+        """Format flag-based metric, returning 'n/a' for optimizer_all_orders."""
+        if policy == "optimizer_all_orders":
+            return "n/a"
+        return f"{value:,.3f}" if is_float else f"{value:,}"
+
     headers = [
         "Metric",
         "No Action",
@@ -1779,19 +1788,19 @@ def print_results_table(
         ],
         [
             "Orders Flagged",
-            *[f"{aggregated[p].total_orders_flagged:,}" for p in policies],
+            *[_fmt_flag_metric(p, aggregated[p].total_orders_flagged) for p in policies],
         ],
         [
             "Orders Mitigated",
-            *[f"{aggregated[p].total_orders_mitigated:,}" for p in policies],
+            *[_fmt_flag_metric(p, aggregated[p].total_orders_mitigated) for p in policies],
         ],
         [
             "Recall on Truly Late",
-            *[f"{aggregated[p].weighted_recall:.3f}" for p in policies],
+            *[_fmt_flag_metric(p, aggregated[p].weighted_recall, is_float=True) for p in policies],
         ],
         [
             "False Alert Rate",
-            *[f"{aggregated[p].weighted_false_alert_rate:.3f}" for p in policies],
+            *[_fmt_flag_metric(p, aggregated[p].weighted_false_alert_rate, is_float=True) for p in policies],
         ],
         [
             "Mean weekly net benefit vs no action (USD)",
@@ -2069,6 +2078,12 @@ def generate_markdown_report(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917
         ]
     )
 
+    def _fmt_flag_metric(policy: str, value: int | float, is_float: bool = False) -> str:
+        """Format flag-based metric, returning 'n/a' for optimizer_all_orders."""
+        if policy == "optimizer_all_orders":
+            return "n/a"
+        return f"{value:,.3f}" if is_float else f"{value:,}"
+
     rows_data = [
         (
             "Total Mitigation Cost (USD)",
@@ -2079,10 +2094,22 @@ def generate_markdown_report(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917
             [f"${aggregated[p].total_realized_penalty_usd:,.2f}" for p in policies],
         ),
         ("Total Net Cost (USD)", [f"${aggregated[p].total_net_cost_usd:,.2f}" for p in policies]),
-        ("Orders Flagged", [f"{aggregated[p].total_orders_flagged:,}" for p in policies]),
-        ("Orders Mitigated", [f"{aggregated[p].total_orders_mitigated:,}" for p in policies]),
-        ("Recall on Truly Late", [f"{aggregated[p].weighted_recall:.3f}" for p in policies]),
-        ("False Alert Rate", [f"{aggregated[p].weighted_false_alert_rate:.3f}" for p in policies]),
+        (
+            "Orders Flagged",
+            [_fmt_flag_metric(p, aggregated[p].total_orders_flagged) for p in policies],
+        ),
+        (
+            "Orders Mitigated",
+            [_fmt_flag_metric(p, aggregated[p].total_orders_mitigated) for p in policies],
+        ),
+        (
+            "Recall on Truly Late",
+            [_fmt_flag_metric(p, aggregated[p].weighted_recall, is_float=True) for p in policies],
+        ),
+        (
+            "False Alert Rate",
+            [_fmt_flag_metric(p, aggregated[p].weighted_false_alert_rate, is_float=True) for p in policies],
+        ),
         (
             "Mean weekly net benefit vs no action (USD)",
             [
@@ -2145,15 +2172,44 @@ def generate_markdown_report(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917
 
     lines.extend(
         [
-            "## Dominance Checks (full_system vs other DEPLOYABLE policies)",
+            "## Dominance Checks (All DEPLOYABLE Policies)",
         ]
     )
+
+    # Find the best deployable policy (lowest net cost)
+    deployable_policies = [
+        "no_action",
+        "always_expedite_flagged",
+        "lookup_flagging",
+        "model_flagging_fixed",
+        "full_system",
+        "optimizer_all_orders",
+    ]
+    best_policy = min(deployable_policies, key=lambda p: aggregated[p].total_net_cost_usd)
+    best_cost = aggregated[best_policy].total_net_cost_usd
+
+    # Compare full_system against all other deployable policies
+    full_sys_cost = aggregated["full_system"].total_net_cost_usd
+    warnings_list = []
+    for policy in deployable_policies:
+        if policy == "full_system":
+            continue
+        other_cost = aggregated[policy].total_net_cost_usd
+        if full_sys_cost >= other_cost - TIE_TOLERANCE:
+            diff = full_sys_cost - other_cost
+            if abs(diff) < TIE_TOLERANCE:
+                msg = f"WARNING: full_system TIES with {policy} (net cost: ${full_sys_cost:,.2f} vs ${other_cost:,.2f})"
+            else:
+                msg = f"WARNING: full_system LOSES to {policy} by ${diff:,.2f} (net cost: ${full_sys_cost:,.2f} vs ${other_cost:,.2f})"
+            warnings_list.append(msg)
 
     if warnings_list:
         for w in warnings_list:
             lines.append(f"- {w}")
     else:
         lines.append("- full_system BEATS all other deployable policies (lower net total cost)")
+
+    lines.append(f"- **Best deployable policy: {best_policy}** (net cost: ${best_cost:,.2f})")
 
     lines.extend(
         [
@@ -2260,7 +2316,7 @@ def generate_markdown_report(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917
             )
             lines.append("|--------|-----------------------------|--------------------------------|------------|")
 
-            rows = [
+            rows: list[tuple[str, str, str, str]] = [
                 (
                     "Total Mitigation Cost (USD)",
                     f"${with_m.total_mitigation_cost_usd:,.2f}",
@@ -2297,9 +2353,9 @@ def generate_markdown_report(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917
                     f"{without_m.weighted_false_alert_rate:.3f}",
                     f"{with_m.weighted_false_alert_rate - without_m.weighted_false_alert_rate:+.3f}",
                 ),
-            ]
+            ]  # type: list[tuple[str, str, str, str]]
 
-            for metric, with_val, without_val, diff in rows:
+            for metric, with_val, without_val, diff in rows:  # type: ignore[assignment]
                 lines.append(f"| {metric} | {with_val} | {without_val} | {diff} |")
 
     lines.extend(
@@ -2344,9 +2400,9 @@ def generate_markdown_report(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917
             f"- Fixed weekly mitigation budget: **${WEEKLY_BUDGET_USD:,.0f}** (applies to full_system policy only).",
             "### Model Threshold",
             "- Uses optimal threshold from `models/metrics.json` (higher of cost-based and review-capacity thresholds).",
-            f"- Cost-based threshold (c_false / (c_false + c_miss)): **0.241**.",
-            f"- Review-capacity threshold (80th percentile of validation probabilities): **0.844**.",
-            f"- **Binding threshold: 0.844 (review-capacity)**, because it is higher than the cost-based threshold.",
+            "- Cost-based threshold (c_false / (c_false + c_miss)): **0.241**.",
+            "- Review-capacity threshold (80th percentile of validation probabilities): **0.844**.",
+            "- **Binding threshold: 0.844 (review-capacity)**, because it is higher than the cost-based threshold.",
             f"- Current value: **{load_threshold():.3f}**.",
             "## Evaluation Methodology",
             "- **Test data**: Chronological split (last 15% of data by order date), no leakage.",
@@ -2743,7 +2799,7 @@ def save_json_summary(  # noqa: PLR0913, PLR0917
         "oracle",
     ]
 
-    data = {
+    data: dict[str, Any] = {
         "generated_at": datetime.now(UTC).isoformat(),
         "config": {
             "weekly_budget_usd": WEEKLY_BUDGET_USD,
@@ -3086,7 +3142,7 @@ def write_backtest_docs(  # noqa: PLR0913, PLR0917
             )
             lines.append("|--------|-----------------------------|--------------------------------|------------|")
 
-            rows = [
+            rows: list[tuple[str, str, str, str]] = [
                 (
                     "Total Mitigation Cost (USD)",
                     f"${with_m.total_mitigation_cost_usd:,.2f}",
@@ -3123,7 +3179,7 @@ def write_backtest_docs(  # noqa: PLR0913, PLR0917
                     f"{without_m.weighted_false_alert_rate:.3f}",
                     f"{with_m.weighted_false_alert_rate - without_m.weighted_false_alert_rate:+.3f}",
                 ),
-            ]
+            ]  # type: list[tuple[str, str, str, str]]
 
             for metric, with_val, without_val, diff in rows:
                 lines.append(f"| {metric} | {with_val} | {without_val} | {diff} |")
@@ -3439,15 +3495,19 @@ def run_smoke_test() -> dict[str, Any]:
         orders.append(order)
         decision_inputs.append(order.to_decision_input())
 
+    config = EvalConfig(
+        threshold=threshold,
+        penalty_rate=SLA_PENALTY_RATE_PER_DAY,
+        effectiveness_multiplier=DEFAULT_ACTION_EFFECTIVENESS,
+        fixed_fee_multiplier=DEFAULT_FIXED_FEE_MULTIPLIER,
+        weekly_budget=WEEKLY_BUDGET_USD,
+        high_risk_modes=high_risk_modes,
+        include_inventory_reallocation=False,
+    )
     policy_results = evaluate_all_policies_on_batch(
         decision_inputs,
         orders,
-        threshold,
-        SLA_PENALTY_RATE_PER_DAY,
-        DEFAULT_ACTION_EFFECTIVENESS,
-        DEFAULT_FIXED_FEE_MULTIPLIER,
-        WEEKLY_BUDGET_USD,
-        high_risk_modes,
+        config,
     )
 
     print("\n" + "=" * 100)

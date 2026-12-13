@@ -16,7 +16,7 @@ from typing import Any
 
 import httpx
 import pandas as pd
-import plotly.graph_objects as go
+import plotly.graph_objects as go  # type: ignore[import-untyped]
 import streamlit as st
 
 from core.config import get_risk_threshold
@@ -153,7 +153,9 @@ async def api_get(client: httpx.AsyncClient, endpoint: str) -> Any:
             return None
 
 
-async def api_post(client: httpx.AsyncClient, endpoint: str, json_data: dict[str, Any]) -> Any:
+async def api_post(
+    client: httpx.AsyncClient, endpoint: str, json_data: dict[str, Any]
+) -> dict[str, Any] | None:
     """Make POST request to API."""
     try:
         response = await client.post(f"{API_URL}{endpoint}", json=json_data, timeout=60.0)
@@ -161,7 +163,10 @@ async def api_post(client: httpx.AsyncClient, endpoint: str, json_data: dict[str
         return None
     else:
         if response.status_code == HTTP_OK:
-            return response.json()
+            result = response.json()
+            if isinstance(result, dict):
+                return result
+            return None
         else:
             return None
 
@@ -351,7 +356,7 @@ def render_scenario_results(result: dict[str, Any]) -> None:
     if comparison_rows:
         df = pd.DataFrame(comparison_rows)
         # Highlight affected rows
-        def highlight_affected(row):
+        def highlight_affected(row: pd.Series) -> list[str]:
             if row["Affected"] == "⚡":
                 return ["background-color: #fff3cd"] * len(row)
             return [""] * len(row)

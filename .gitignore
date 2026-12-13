@@ -22,7 +22,7 @@ build/
 *.whl
 
 # uv
-uv.lock
+# uv.lock is tracked in git
 
 # Environment
 .env

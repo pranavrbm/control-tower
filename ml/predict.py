@@ -6,6 +6,8 @@ Provides inference functionality using trained models.
 from __future__ import annotations
 
 import logging
+import re
+import warnings
 from pathlib import Path
 from typing import Any, Final, Literal
 
@@ -267,7 +269,36 @@ def predict_batch(order_ids: list[int | str]) -> list[RiskResult]:
     Returns:
         List of RiskResult objects.
     """
-    return [predict_risk(order_id) for order_id in order_ids]
+    # Capture sklearn unknown-category warnings during batch prediction
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter("always")
+        results = [predict_risk(order_id) for order_id in order_ids]
+
+        # Count unknown-category warnings
+        unknown_cat_warnings = [
+            warning for warning in w
+            if "unknown categories" in str(warning.message).lower()
+        ]
+
+        if unknown_cat_warnings:
+            # Extract unique column indices mentioned in warnings
+            cols_mentioned: set[str] = set()
+            for warning in unknown_cat_warnings:
+                msg = str(warning.message)
+                # Parse column index from "Found unknown categories in columns [4] during transform"
+                match = re.search(r"columns \[([\d,\s]+)\]", msg)
+                if match:
+                    cols_mentioned.update(match.group(1).split(","))
+
+            log.warning(
+                "Batch prediction encountered %d unknown-category warning(s) across %d order(s); "
+                "affected column(s): %s. Unknown categories are encoded as all zeros.",
+                len(unknown_cat_warnings),
+                len(order_ids),
+                ", ".join(sorted(cols_mentioned)) if cols_mentioned else "unknown",
+            )
+
+    return results
 
 
 if __name__ == "__main__":

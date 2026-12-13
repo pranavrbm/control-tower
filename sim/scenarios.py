@@ -23,7 +23,12 @@ from optimizer.mitigation_solver import (
     OrderMitigationProblem,
     solve_mitigation_plan,
 )
-from optimizer.options import build_mitigation_options as get_mitigation_options
+from optimizer.options import (
+    OrderContext,
+)
+from optimizer.options import (
+    build_mitigation_options as get_mitigation_options,
+)
 from rag.ingest import (
     CHROMA_DB_PATH,
     NEWS_CSV_PATH,
@@ -333,12 +338,128 @@ def _is_order_affected(order_row: pd.Series, scenario: Scenario) -> bool:
         if region.lower() in order_region.lower() or order_region.lower() in region.lower():
             return True
 
-    # Check country match - explicit loop for clarity (SIM110 unsafe fix)
-    for country in scenario.affected_countries:
-        if country.lower() == order_country.lower():
-            return True
+    # Check country match
+    return any(country.lower() == order_country.lower() for country in scenario.affected_countries)
 
-    return False
+
+def _score_order(order_row: pd.Series) -> tuple[float, float]:
+    """Get baseline risk prediction for an order.
+
+    Args:
+        order_row: Order data row.
+
+    Returns:
+        Tuple of (base_probability, base_delay_days).
+    """
+    order_id = str(order_row.name)
+    try:
+        risk_result = predict_risk(order_id)
+        base_prob = risk_result.probability
+        base_delay = float(order_row.get(DELAY_DAYS_COL, 0.0))
+        if base_delay <= 0:
+            base_delay = float(order_row.get("scheduled_shipping_days", 7.0)) * 0.3
+    except Exception as e:
+        log.warning("Failed to predict risk for order %s: %s", order_id, e)
+        base_prob = 0.1
+        base_delay = 3.0
+    return base_prob, base_delay
+
+
+@dataclass(frozen=True, slots=True)
+class _OrderRecordData:
+    """Data for building order records."""
+    order_id: str
+    order_row: pd.Series
+    base_prob: float
+    base_delay: float
+    shocked_prob: float
+    shocked_delay: float
+    was_flagged: bool
+    now_flagged: bool
+    is_affected: bool
+
+
+def _build_order_records(data: _OrderRecordData) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Build before/after order records for scenario result.
+
+    Args:
+        data: Order record data.
+
+    Returns:
+        Tuple of (before_record, after_record).
+    """
+    before_record = {
+        "order_id": data.order_id,
+        "region": data.order_row.get("order_region", "Unknown"),
+        "country": data.order_row.get("order_country", "Unknown"),
+        "category": data.order_row.get("category", "Unknown"),
+        "probability": round(data.base_prob, 4),
+        "delay_days": round(data.base_delay, 1),
+        "flagged": data.was_flagged,
+        "sales": float(data.order_row.get("sales", 0.0)),
+    }
+
+    after_record = {
+        "order_id": data.order_id,
+        "region": data.order_row.get("order_region", "Unknown"),
+        "country": data.order_row.get("order_country", "Unknown"),
+        "category": data.order_row.get("category", "Unknown"),
+        "probability": round(data.shocked_prob, 4),
+        "delay_days": round(data.shocked_delay, 1),
+        "flagged": data.now_flagged,
+        "sales": float(data.order_row.get("sales", 0.0)),
+        "affected": data.is_affected,
+    }
+
+    return before_record, after_record
+
+
+def _run_optimization(
+    newly_flagged_order_ids: list[str],
+    shocked_probabilities: dict[str, float],
+    shocked_delays: dict[str, float],
+    weekly_budget_usd: float,
+    test_df: pd.DataFrame,
+) -> tuple[float, float, str]:
+    """Run optimizer on newly flagged orders.
+
+    Args:
+        newly_flagged_order_ids: List of order IDs that became flagged.
+        shocked_probabilities: Shocked probabilities for all orders.
+        shocked_delays: Shocked delays for all orders.
+        weekly_budget_usd: Weekly budget for mitigation.
+        test_df: DataFrame with test order data for context.
+
+    Returns:
+        Tuple of (plan_cost_usd, delay_days_avoided, optimization_explanation).
+    """
+    if not newly_flagged_order_ids:
+        return 0.0, 0.0, "No newly flagged orders to optimize."
+
+    problems = _create_mitigation_problems(
+        newly_flagged_order_ids,
+        shocked_probabilities,
+        shocked_delays,
+        test_df,
+    )
+
+    if not problems:
+        return 0.0, 0.0, "No valid mitigation options for newly flagged orders."
+
+    constraints = OptimizationConstraints(
+        max_budget_usd=weekly_budget_usd,
+        supplier_capacities={},
+        min_delay_reduction_days=0.0,
+        require_action_per_order=False,
+        time_limit_seconds=30.0,
+    )
+
+    result = solve_mitigation_plan(problems, constraints)
+    return (
+        result.total_mitigation_cost_usd,
+        result.total_delay_reduction_days,
+        result.explanation,
+    )
 
 
 def _apply_risk_uplift(
@@ -428,6 +549,7 @@ def _create_mitigation_problems(
     order_ids: list[str],
     probabilities: dict[str, float],
     delay_days: dict[str, float],
+    test_df: pd.DataFrame,
 ) -> list[OrderMitigationProblem]:
     """Create mitigation problems for the optimizer.
 
@@ -435,10 +557,14 @@ def _create_mitigation_problems(
         order_ids: List of order IDs to create problems for.
         probabilities: Mapping of order_id -> late probability.
         delay_days: Mapping of order_id -> expected delay days.
+        test_df: DataFrame with test order data for context.
 
     Returns:
         List of OrderMitigationProblem objects.
     """
+    # Create a lookup for order data by order_id
+    order_data = test_df.set_index(test_df.index.astype(str)).to_dict(orient="index")
+
     problems = []
     for order_id in order_ids:
         prob = probabilities.get(order_id, 0.0)
@@ -448,26 +574,36 @@ def _create_mitigation_problems(
         if prob < HIGH_RISK_PROBABILITY_THRESHOLD or delay <= 0:
             continue
 
-        # Get candidate options for this order
-        candidate_options = get_mitigation_options(
+        # Get order data for context
+        row = order_data.get(order_id)
+        if row is None:
+            continue
+
+        # Create OrderContext for build_mitigation_options
+        ctx = OrderContext(
             order_id=order_id,
-            base_delay_days=delay,
-            late_probability=prob,
+            order_value_usd=float(row.get("sales", 0.0)),
+            shipping_mode=str(row.get("shipping_mode", "Standard")),
+            region=str(row.get("order_region", "Unknown")),
+            category=str(row.get("category", "Unknown")),
+            quantity=int(row.get("quantity", 1)),
         )
+
+        # Get candidate options for this order
+        candidate_options = get_mitigation_options(ctx=ctx)
 
         if not candidate_options:
             continue
 
-        # Estimate SLA penalty based on order value (proxy: sales * penalty rate)
-        # Use a base penalty rate of 10% of order value per day of delay
-        sla_penalty = 1000.0  # Default, will be refined by order value if available
+        # Estimate SLA penalty based on order value (10% of order value per day of delay)
+        sla_penalty = ctx.order_value_usd * 0.1
 
         problem = OrderMitigationProblem(
             order_id=order_id,
             base_delay_days=delay,
             sla_penalty_per_day_usd=sla_penalty,
             late_probability=prob,
-            quantity=1000,  # Default quantity
+            quantity=ctx.quantity,
             candidate_options=candidate_options,
         )
         problems.append(problem)
@@ -527,17 +663,7 @@ async def run_scenario(
         order_id = str(idx)
 
         # Get baseline risk prediction
-        try:
-            risk_result = predict_risk(order_id)
-            base_prob = risk_result.probability
-            base_delay = float(row.get(DELAY_DAYS_COL, 0.0))
-            if base_delay <= 0:
-                # Use scheduled shipping days as proxy
-                base_delay = float(row.get("scheduled_shipping_days", 7.0)) * 0.3
-        except Exception as e:
-            log.warning("Failed to predict risk for order %s: %s", order_id, e)
-            base_prob = 0.1
-            base_delay = 3.0
+        base_prob, base_delay = _score_order(row)
 
         base_probabilities[order_id] = base_prob
         base_delays[order_id] = base_delay
@@ -563,28 +689,22 @@ async def run_scenario(
             shocked_delays[order_id] = base_delay
 
         # Build before/after records
-        orders_before.append({
-            "order_id": order_id,
-            "region": row.get("order_region", "Unknown"),
-            "country": row.get("order_country", "Unknown"),
-            "category": row.get("category", "Unknown"),
-            "probability": round(base_prob, 4),
-            "delay_days": round(base_delay, 1),
-            "flagged": base_prob >= risk_threshold,
-            "sales": float(row.get("sales", 0.0)),
-        })
-
-        orders_after.append({
-            "order_id": order_id,
-            "region": row.get("order_region", "Unknown"),
-            "country": row.get("order_country", "Unknown"),
-            "category": row.get("category", "Unknown"),
-            "probability": round(shocked_probabilities[order_id], 4),
-            "delay_days": round(shocked_delays[order_id], 1),
-            "flagged": shocked_probabilities[order_id] >= risk_threshold,
-            "sales": float(row.get("sales", 0.0)),
-            "affected": is_affected,
-        })
+        was_flagged = base_prob >= risk_threshold
+        now_flagged = shocked_probabilities[order_id] >= risk_threshold
+        record_data = _OrderRecordData(
+            order_id=order_id,
+            order_row=row,
+            base_prob=base_prob,
+            base_delay=base_delay,
+            shocked_prob=shocked_probabilities[order_id],
+            shocked_delay=shocked_delays[order_id],
+            was_flagged=was_flagged,
+            now_flagged=now_flagged,
+            is_affected=is_affected,
+        )
+        before_record, after_record = _build_order_records(record_data)
+        orders_before.append(before_record)
+        orders_after.append(after_record)
 
     # Compute Value at Risk (VaR) = probability * order_value
     var_before = sum(o["probability"] * o["sales"] for o in orders_before)
@@ -596,32 +716,13 @@ async def run_scenario(
         simulated_events_injected = _inject_simulated_events(scenario)
 
     # Run optimizer on newly flagged orders
-    plan_cost_usd = 0.0
-    delay_days_avoided = 0.0
-    optimization_explanation = "No newly flagged orders to optimize."
-
-    if newly_flagged_order_ids:
-        problems = _create_mitigation_problems(
-            newly_flagged_order_ids,
-            shocked_probabilities,
-            shocked_delays,
-        )
-
-        if problems:
-            constraints = OptimizationConstraints(
-                max_budget_usd=weekly_budget_usd,
-                supplier_capacities={},
-                min_delay_reduction_days=0.0,
-                require_action_per_order=False,
-                time_limit_seconds=30.0,
-            )
-
-            result = solve_mitigation_plan(problems, constraints)
-            plan_cost_usd = result.total_mitigation_cost_usd
-            delay_days_avoided = result.total_delay_reduction_days
-            optimization_explanation = result.explanation
-        else:
-            optimization_explanation = "No valid mitigation options for newly flagged orders."
+    plan_cost_usd, delay_days_avoided, optimization_explanation = _run_optimization(
+        newly_flagged_order_ids,
+        shocked_probabilities,
+        shocked_delays,
+        weekly_budget_usd,
+        test_df,
+    )
 
     return ScenarioResult(
         scenario_name=scenario.name,
