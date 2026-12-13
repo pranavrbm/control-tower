@@ -152,7 +152,14 @@ SCENARIOS: Final[dict[str, Scenario]] = {
             "flooding major industrial parks in Bac Ninh, Chonburi, and Penang. "
             "Based on historical Typhoon Haikui (2023) and Yagi (2024) precedents."
         ),
-        affected_regions=["Southeast Asia", "Bac Ninh", "Chonburi", "Penang", "Hai Duong", "Bac Giang"],
+        affected_regions=[
+            "Southeast Asia",
+            "Bac Ninh",
+            "Chonburi",
+            "Penang",
+            "Hai Duong",
+            "Bac Giang",
+        ],
         affected_countries=["Vietnam", "Thailand", "Malaysia"],
         duration_days=14,
         severity="high",
@@ -170,7 +177,13 @@ SCENARIOS: Final[dict[str, Scenario]] = {
                 "event_type": NewsEventType.WEATHER,
                 "severity": NewsEventSeverity.CRITICAL,
                 "affected_countries": ["Vietnam", "Thailand"],
-                "affected_regions": ["Southeast Asia", "Bac Ninh", "Hai Duong", "Chonburi", "Rayong"],
+                "affected_regions": [
+                    "Southeast Asia",
+                    "Bac Ninh",
+                    "Hai Duong",
+                    "Chonburi",
+                    "Rayong",
+                ],
                 "affected_ports": ["Hai Phong", "Cai Mep", "Laem Chabang", "Bangkok"],
             },
             {
@@ -368,6 +381,7 @@ def _score_order(order_row: pd.Series) -> tuple[float, float]:
 @dataclass(frozen=True, slots=True)
 class _OrderRecordData:
     """Data for building order records."""
+
     order_id: str
     order_row: pd.Series
     base_prob: float
@@ -642,8 +656,12 @@ async def run_scenario(
 
     scenario = get_scenario(scenario_name)
 
-    log.info("Running scenario '%s' (threshold=%.3f, budget=$%.0f)",
-             scenario_name, risk_threshold, weekly_budget_usd)
+    log.info(
+        "Running scenario '%s' (threshold=%.3f, budget=$%.0f)",
+        scenario_name,
+        risk_threshold,
+        weekly_budget_usd,
+    )
 
     # Load test orders
     test_df = _load_test_orders()
@@ -738,5 +756,3 @@ async def run_scenario(
         optimization_explanation=optimization_explanation,
         simulated_events_injected=simulated_events_injected,
     )
-
-

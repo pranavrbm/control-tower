@@ -49,6 +49,63 @@ MIN_CLI_ARGS: Final[int] = 2
 _model_cache: dict[str, Any] = {}
 
 
+def _extract_xgb_estimator(calibrated_model: Any) -> Any:
+    """Extract XGBClassifier from a CalibratedClassifierCV wrapping a Pipeline.
+
+    Args:
+        calibrated_model: The loaded calibrated model.
+
+    Returns:
+        XGBClassifier instance or None if not found.
+    """
+    try:
+        if (
+            hasattr(calibrated_model, "calibrated_classifiers_")
+            and calibrated_model.calibrated_classifiers_
+        ):
+            base_estimator = calibrated_model.calibrated_classifiers_[0].estimator
+            # The base_estimator might be a Pipeline; extract the XGBClassifier from it
+            if hasattr(base_estimator, "named_steps"):
+                # It's a Pipeline; look for XGBClassifier in steps
+                for _step_name, step_estimator in base_estimator.named_steps.items():
+                    if isinstance(step_estimator, xgb.XGBClassifier):
+                        return step_estimator
+            elif isinstance(base_estimator, xgb.XGBClassifier):
+                return base_estimator
+    except Exception as e:
+        log.warning("Failed to extract XGBClassifier from calibrated model: %s", e)
+    return None
+
+
+def _create_shap_explainer(xgb_estimator: Any) -> Any:
+    """Create SHAP TreeExplainer with proper error handling.
+
+    Args:
+        xgb_estimator: The XGBClassifier to create explainer for.
+
+    Returns:
+        SHAP TreeExplainer or None if creation fails.
+    """
+    if xgb_estimator is None:
+        log.info("SHAP explainer not created (no XGBClassifier available)")
+        return None
+
+    try:
+        explainer = shap.TreeExplainer(xgb_estimator)
+        log.info("SHAP explainer created successfully")
+    except (ImportError, Exception) as e:
+        if "_cext" in str(e) or "DLL load failed" in str(e):
+            log.warning(
+                "SHAP C extension not available (Windows App Control), SHAP explanations will use fallback: %s",
+                e,
+            )
+        else:
+            log.warning("Failed to create SHAP explainer: %s", e)
+        return None
+    else:
+        return explainer
+
+
 def _load_models() -> None:
     """Load all model artifacts into global cache."""
     if _model_cache.get("_preprocessor") is not None:
@@ -79,23 +136,14 @@ def _load_models() -> None:
     _model_cache["_threshold"] = get_risk_threshold()
 
     # Create SHAP explainer (may fail on Windows due to App Control)
-    # Only create for raw XGBoost model (SHAP doesn't work with calibrated wrapper)
+    # For calibrated model, extract the underlying XGBClassifier from the pipeline
+    xgb_estimator = None
     if _model_cache["_xgboost_model"] is not None:
-        try:
-            _model_cache["_shap_explainer"] = shap.TreeExplainer(_model_cache["_xgboost_model"])
-            log.info("SHAP explainer created successfully")
-        except (ImportError, Exception) as e:
-            if "_cext" in str(e) or "DLL load failed" in str(e):
-                log.warning(
-                    "SHAP C extension not available (Windows App Control), SHAP explanations will use fallback: %s",
-                    e,
-                )
-            else:
-                log.warning("Failed to create SHAP explainer: %s", e)
-            _model_cache["_shap_explainer"] = None
-    else:
-        _model_cache["_shap_explainer"] = None
-        log.info("SHAP explainer not created (using calibrated model)")
+        xgb_estimator = _model_cache["_xgboost_model"]
+    elif _model_cache["_calibrated_model"] is not None:
+        xgb_estimator = _extract_xgb_estimator(_model_cache["_calibrated_model"])
+
+    _model_cache["_shap_explainer"] = _create_shap_explainer(xgb_estimator)
 
     log.info("Models loaded successfully")
 
@@ -177,6 +225,7 @@ def predict_risk(order_id: int | str) -> RiskResult:
     shap_drivers: list[ShapDriver] = []
     if shap_explainer is not None:
         try:
+            # Use the preprocessed feature matrix X for SHAP
             shap_values = shap_explainer.shap_values(X)
             shap_vals = shap_values[0]  # Single sample
             top_indices = np.argsort(np.abs(shap_vals))[::-1][:3]
@@ -276,8 +325,7 @@ def predict_batch(order_ids: list[int | str]) -> list[RiskResult]:
 
         # Count unknown-category warnings
         unknown_cat_warnings = [
-            warning for warning in w
-            if "unknown categories" in str(warning.message).lower()
+            warning for warning in w if "unknown categories" in str(warning.message).lower()
         ]
 
         if unknown_cat_warnings:

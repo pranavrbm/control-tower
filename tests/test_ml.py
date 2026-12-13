@@ -546,7 +546,9 @@ class TestCalibrationModelsPickling:
 class TestCalibrationModelPicklingAcrossProcesses:
     """Regression tests for pickling calibrated models across module boundaries."""
 
-    def test_calibrated_model_pickling_across_processes(self, sample_data: tuple, tmp_path: Path) -> None:
+    def test_calibrated_model_pickling_across_processes(
+        self, sample_data: tuple, tmp_path: Path
+    ) -> None:
         """Test that a calibrated model saved in one process can be loaded in a subprocess
         that imports only ml.predict (not ml.train).
 
@@ -618,7 +620,11 @@ print("SUCCESS")
         This test is skipped if the real model artifacts don't exist (e.g., in CI).
         """
         # Skip if artifacts don't exist
-        if not (PREPROCESSOR_PATH.exists() and XGBOOST_CALIBRATED_PATH.exists() and ISOLATION_FOREST_PATH.exists()):
+        if not (
+            PREPROCESSOR_PATH.exists()
+            and XGBOOST_CALIBRATED_PATH.exists()
+            and ISOLATION_FOREST_PATH.exists()
+        ):
             pytest.skip("Real model artifacts not found, skipping integration test")
 
         # Test with a known valid order index from the data

@@ -207,9 +207,15 @@ class ScenarioRunRequest(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     scenario_name: str = Field(..., description="Name of scenario to run")
-    weekly_budget_usd: float = Field(default=50000.0, ge=0.0, description="Weekly mitigation budget in USD")
-    risk_threshold: float | None = Field(default=None, ge=0.0, le=1.0, description="Risk threshold (default: from config)")
-    inject_events: bool = Field(default=True, description="Whether to inject simulated events into retrieval index")
+    weekly_budget_usd: float = Field(
+        default=50000.0, ge=0.0, description="Weekly mitigation budget in USD"
+    )
+    risk_threshold: float | None = Field(
+        default=None, ge=0.0, le=1.0, description="Risk threshold (default: from config)"
+    )
+    inject_events: bool = Field(
+        default=True, description="Whether to inject simulated events into retrieval index"
+    )
 
 
 class OrderRiskComparison(BaseModel):
@@ -268,4 +274,3 @@ __all__ = [
     "ScenarioRunResponse",
     "OrderRiskComparison",
 ]
-

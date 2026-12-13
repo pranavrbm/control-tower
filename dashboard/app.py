@@ -151,7 +151,10 @@ async def api_get(endpoint: str) -> Any:
             if response.status_code == HTTP_OK:
                 return response.json()
             else:
-                return {"error": f"HTTP {response.status_code}: {response.text}", "status_code": response.status_code}
+                return {
+                    "error": f"HTTP {response.status_code}: {response.text}",
+                    "status_code": response.status_code,
+                }
 
 
 async def api_post(endpoint: str, json_data: dict[str, Any]) -> dict[str, Any] | None:
@@ -168,7 +171,10 @@ async def api_post(endpoint: str, json_data: dict[str, Any]) -> dict[str, Any] |
                     return result
                 return {"error": "Invalid response format", "status_code": response.status_code}
             else:
-                return {"error": f"HTTP {response.status_code}: {response.text}", "status_code": response.status_code}
+                return {
+                    "error": f"HTTP {response.status_code}: {response.text}",
+                    "status_code": response.status_code,
+                }
 
 
 # ============================================================================
@@ -205,7 +211,9 @@ async def api_run_scenario(
 def render_scenario_tab() -> None:
     """Render the Scenario What-If Analysis tab."""
     st.subheader("📊 Scenario What-If Analysis")
-    st.caption("Simulate disruption scenarios and analyze impact on order risk and mitigation plans")
+    st.caption(
+        "Simulate disruption scenarios and analyze impact on order risk and mitigation plans"
+    )
 
     # Fetch available scenarios
     scenarios = st.session_state.get("scenarios_cache")
@@ -233,8 +241,12 @@ def render_scenario_tab() -> None:
     selected_scenario = next(s for s in scenarios if s["name"] == selected_name)
     with st.expander("Scenario Details", expanded=False):
         st.write(f"**Description:** {selected_scenario['description']}")
-        st.write(f"**Affected Regions:** {', '.join(selected_scenario['affected_regions']) or 'N/A'}")
-        st.write(f"**Affected Countries:** {', '.join(selected_scenario['affected_countries']) or 'N/A'}")
+        st.write(
+            f"**Affected Regions:** {', '.join(selected_scenario['affected_regions']) or 'N/A'}"
+        )
+        st.write(
+            f"**Affected Countries:** {', '.join(selected_scenario['affected_countries']) or 'N/A'}"
+        )
         st.write(f"**Duration:** {selected_scenario['duration_days']} days")
         st.write(f"**Severity:** {selected_scenario['severity'].upper()}")
 
@@ -322,7 +334,9 @@ def render_scenario_results(result: dict[str, Any]) -> None:
         )
 
     if result.get("simulated_events_injected", 0) > 0:
-        st.info(f"📰 Injected {result['simulated_events_injected']} simulated events into retrieval index")
+        st.info(
+            f"📰 Injected {result['simulated_events_injected']} simulated events into retrieval index"
+        )
 
     # Before/After comparison table
     st.write("### Order Risk Comparison")
@@ -337,25 +351,28 @@ def render_scenario_results(result: dict[str, Any]) -> None:
         if before["order_id"] == after["order_id"]:
             prob_change = after["probability_after"] - before["probability_before"]
             delay_change = after["delay_days_after"] - before["delay_days_before"]
-            comparison_rows.append({
-                "Order ID": before["order_id"],
-                "Region": before["region"],
-                "Country": before["country"],
-                "Category": before["category"],
-                "Prob. Before": f"{before['probability_before']:.1%}",
-                "Prob. After": f"{after['probability_after']:.1%}",
-                "Δ Probability": f"{prob_change:+.1%}",
-                "Delay Before": f"{before['delay_days_before']:.1f}d",
-                "Delay After": f"{after['delay_days_after']:.1f}d",
-                "Δ Delay": f"{delay_change:+.1f}d",
-                "Flagged Before": "🔴" if before["flagged_before"] else "🟢",
-                "Flagged After": "🔴" if after["flagged_after"] else "🟢",
-                "Affected": "⚡" if after.get("affected", False) else "",
-                "Sales": f"${before['sales']:,.0f}",
-            })
+            comparison_rows.append(
+                {
+                    "Order ID": before["order_id"],
+                    "Region": before["region"],
+                    "Country": before["country"],
+                    "Category": before["category"],
+                    "Prob. Before": f"{before['probability_before']:.1%}",
+                    "Prob. After": f"{after['probability_after']:.1%}",
+                    "Δ Probability": f"{prob_change:+.1%}",
+                    "Delay Before": f"{before['delay_days_before']:.1f}d",
+                    "Delay After": f"{after['delay_days_after']:.1f}d",
+                    "Δ Delay": f"{delay_change:+.1f}d",
+                    "Flagged Before": "🔴" if before["flagged_before"] else "🟢",
+                    "Flagged After": "🔴" if after["flagged_after"] else "🟢",
+                    "Affected": "⚡" if after.get("affected", False) else "",
+                    "Sales": f"${before['sales']:,.0f}",
+                }
+            )
 
     if comparison_rows:
         df = pd.DataFrame(comparison_rows)
+
         # Highlight affected rows
         def highlight_affected(row: pd.Series) -> list[str]:
             if row["Affected"] == "⚡":
@@ -376,22 +393,25 @@ def render_scenario_results(result: dict[str, Any]) -> None:
     probs_before = [o["probability_before"] for o in orders_before]
     probs_after = [o["probability_after"] for o in orders_after]
 
-
     fig = go.Figure()
-    fig.add_trace(go.Histogram(
-        x=probs_before,
-        name="Before Scenario",
-        opacity=0.6,
-        nbinsx=20,
-        marker_color="#1f77b4",
-    ))
-    fig.add_trace(go.Histogram(
-        x=probs_after,
-        name="After Scenario",
-        opacity=0.6,
-        nbinsx=20,
-        marker_color="#ff7f0e",
-    ))
+    fig.add_trace(
+        go.Histogram(
+            x=probs_before,
+            name="Before Scenario",
+            opacity=0.6,
+            nbinsx=20,
+            marker_color="#1f77b4",
+        )
+    )
+    fig.add_trace(
+        go.Histogram(
+            x=probs_after,
+            name="After Scenario",
+            opacity=0.6,
+            nbinsx=20,
+            marker_color="#ff7f0e",
+        )
+    )
 
     # Add threshold line
     threshold = get_risk_threshold()
@@ -785,7 +805,9 @@ def render_workflow_inspector(workflows: list[dict[str, Any]]) -> None:
     detail = _fetch_workflow_detail(thread_id)
 
     if not detail or (isinstance(detail, dict) and "error" in detail):
-        error_msg = detail.get("error", "Unknown error") if isinstance(detail, dict) else "Unknown error"
+        error_msg = (
+            detail.get("error", "Unknown error") if isinstance(detail, dict) else "Unknown error"
+        )
         st.error(f"Failed to load workflow details: {error_msg}")
         return
 
@@ -945,7 +967,9 @@ def main() -> None:
     workflows: list[dict[str, Any]] = []
     with contextlib.suppress(Exception):
         workflows_result = asyncio.run(api_get("/workflows"))
-        if workflows_result and not (isinstance(workflows_result, dict) and "error" in workflows_result):
+        if workflows_result and not (
+            isinstance(workflows_result, dict) and "error" in workflows_result
+        ):
             workflows = workflows_result or []
 
     # Compute and render KPIs
@@ -954,7 +978,12 @@ def main() -> None:
 
     # Tabs
     tab1, tab2, tab3, tab4 = st.tabs(
-        ["📋 HITL Approval Queue", "🔍 Workflow & Trace Inspector", "📡 Live Event Stream", "📊 Scenario What-If"]
+        [
+            "📋 HITL Approval Queue",
+            "🔍 Workflow & Trace Inspector",
+            "📡 Live Event Stream",
+            "📊 Scenario What-If",
+        ]
     )
 
     with tab1:

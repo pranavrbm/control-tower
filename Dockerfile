@@ -10,7 +10,10 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 
 # Install dependencies (without the project itself)
-RUN uv sync --locked --no-install-project --no-dev
+ENV UV_HTTP_TIMEOUT=300
+ENV UV_CONCURRENT_DOWNLOADS=4
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-install-project --no-dev
 
 # Copy application source code
 COPY core/ ./core/

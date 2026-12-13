@@ -7,6 +7,7 @@ import json
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
@@ -187,10 +188,18 @@ class TestInMemoryEventBus:
 # OrderDisruptionSimulator Tests
 # ============================================================================
 
+# Skip tests that require test.parquet if it's not available (e.g., in CI)
+TEST_PARQUET_PATH = Path("data/processed/test.parquet")
+skip_if_no_test_parquet = pytest.mark.skipif(
+    not TEST_PARQUET_PATH.exists(),
+    reason="data/processed/test.parquet not found",
+)
+
 
 class TestOrderDisruptionSimulator:
     """Tests for the Disruption Simulator."""
 
+    @skip_if_no_test_parquet
     def test_load_test_order_indices(self) -> None:
         """Test loading order indices from test.parquet."""
         indices = _load_test_order_indices(seed=42, max_orders=20)
@@ -201,12 +210,14 @@ class TestOrderDisruptionSimulator:
             # Just verify they are valid non-negative integers (actual range depends on parquet size)
             assert int(idx) >= 0
 
+    @skip_if_no_test_parquet
     def test_load_test_order_indices_deterministic(self) -> None:
         """Test that loading order indices is deterministic with seed."""
         indices1 = _load_test_order_indices(seed=42, max_orders=10)
         indices2 = _load_test_order_indices(seed=42, max_orders=10)
         assert indices1 == indices2
 
+    @skip_if_no_test_parquet
     def test_load_test_order_indices_different_seeds(self) -> None:
         """Test that different seeds produce different order indices."""
         indices1 = _load_test_order_indices(seed=42, max_orders=10)
@@ -357,7 +368,7 @@ class TestDashboardKPIs:
 
     def test_compute_kpi_metrics_with_data(self) -> None:
         """Test KPI computation with sample workflows."""
-        workflows = [
+        workflows: list[dict[str, Any]] = [
             {"status": "awaiting_approval", "order_id": "1"},
             {"status": "awaiting_approval", "order_id": "2"},
             {"status": "completed", "order_id": "3", "total_cost_usd": 5000.0},
@@ -374,7 +385,7 @@ class TestDashboardKPIs:
 
     def test_compute_kpi_metrics_no_cost_field(self) -> None:
         """Test KPI computation when cost field is missing."""
-        workflows = [
+        workflows: list[dict[str, Any]] = [
             {"status": "completed", "order_id": "1"},
             {"status": "completed", "order_id": "2", "total_cost_usd": 5000.0},
         ]
