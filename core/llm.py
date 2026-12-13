@@ -117,7 +117,12 @@ class GeminiClient(BaseLLMClient):
         contents = []
         if system_prompt:
             contents.append({"role": "user", "parts": [{"text": system_prompt}]})
-            contents.append({"role": "model", "parts": [{"text": "Understood. I'll follow those instructions."}]})
+            contents.append(
+                {
+                    "role": "model",
+                    "parts": [{"text": "Understood. I'll follow those instructions."}],
+                }
+            )
         contents.append({"role": "user", "parts": [{"text": prompt}]})
 
         payload = {
@@ -152,7 +157,9 @@ class GeminiClient(BaseLLMClient):
         try:
             data = response.json()
         except json.JSONDecodeError as e:
-            raise LLMProviderError(f"Invalid JSON response from Gemini: {e}", provider="gemini") from e
+            raise LLMProviderError(
+                f"Invalid JSON response from Gemini: {e}", provider="gemini"
+            ) from e
 
         # Extract text from Gemini response
         try:
@@ -165,7 +172,9 @@ class GeminiClient(BaseLLMClient):
                 raise LLMProviderError("No parts in Gemini response", provider="gemini")
             return cast(str, parts[0].get("text", ""))
         except (KeyError, IndexError) as e:
-            raise LLMProviderError(f"Unexpected Gemini response structure: {e}", provider="gemini") from e
+            raise LLMProviderError(
+                f"Unexpected Gemini response structure: {e}", provider="gemini"
+            ) from e
 
 
 class GroqClient(BaseLLMClient):
@@ -227,7 +236,9 @@ class GroqClient(BaseLLMClient):
             message = choices[0].get("message", {})
             return cast(str, message.get("content", ""))
         except (KeyError, IndexError) as e:
-            raise LLMProviderError(f"Unexpected Groq response structure: {e}", provider="groq") from e
+            raise LLMProviderError(
+                f"Unexpected Groq response structure: {e}", provider="groq"
+            ) from e
 
 
 def get_llm_client() -> BaseLLMClient:
@@ -253,12 +264,16 @@ class LLMCache:
         self.cache_dir = cache_dir
         self.cache_dir.mkdir(parents=True, exist_ok=True)
 
-    def _make_key(self, prompt: str, schema: type[BaseModel], system_prompt: str | None = None) -> str:
+    def _make_key(
+        self, prompt: str, schema: type[BaseModel], system_prompt: str | None = None
+    ) -> str:
         """Generate a cache key from prompt, schema, and system prompt."""
         content = f"{system_prompt or ''}|{prompt}|{schema.__name__}"
         return hashlib.sha256(content.encode()).hexdigest()[:32]
 
-    def get(self, prompt: str, schema: type[BaseModel], system_prompt: str | None = None) -> str | None:
+    def get(
+        self, prompt: str, schema: type[BaseModel], system_prompt: str | None = None
+    ) -> str | None:
         """Retrieve cached response if available."""
         key = self._make_key(prompt, schema, system_prompt)
         cache_file = self.cache_dir / f"{key}.json"
@@ -277,7 +292,9 @@ class LLMCache:
 
         return None
 
-    def set(self, prompt: str, schema: type[BaseModel], response: str, system_prompt: str | None = None) -> None:
+    def set(
+        self, prompt: str, schema: type[BaseModel], response: str, system_prompt: str | None = None
+    ) -> None:
         """Store response in cache."""
         key = self._make_key(prompt, schema, system_prompt)
         cache_file = self.cache_dir / f"{key}.json"
@@ -337,7 +354,9 @@ class FakeLLM:
             return schema()
         except Exception:
             # Last resort: return a minimal valid instance if possible
-            raise ValueError(f"Cannot create deterministic instance for schema: {schema.__name__}") from None
+            raise ValueError(
+                f"Cannot create deterministic instance for schema: {schema.__name__}"
+            ) from None
 
     def _build_order(self, counter: int) -> Order:
         return Order(
@@ -373,7 +392,9 @@ class FakeLLM:
             severity=list(NewsEventSeverity)[counter % len(NewsEventSeverity)],
             affected_countries=["China", "Taiwan"] if counter % 2 == 0 else ["USA", "Germany"],
             affected_regions=["East Asia", "Southeast Asia"][counter % 2 :],
-            affected_ports=["Shanghai", "Shenzhen"] if counter % 2 == 0 else ["Los Angeles", "Rotterdam"],
+            affected_ports=["Shanghai", "Shenzhen"]
+            if counter % 2 == 0
+            else ["Los Angeles", "Rotterdam"],
             published_at=datetime(2024, 1, 1, tzinfo=UTC) + timedelta(days=counter % 365),
             source_url=f"https://example.com/news/{counter}",
             source_name="Supply Chain News",
@@ -408,23 +429,27 @@ class FakeLLM:
 
     def _build_approval_decision(self, counter: int) -> ApprovalDecision:
         decision_list: list[Literal["approve", "reject", "request_changes"]] = [
-            "approve", "reject", "request_changes"
+            "approve",
+            "reject",
+            "request_changes",
         ]
         decided_by_list: list[str] = [
-            "Procurement Manager", "VP Supply Chain", "Director Operations"
+            "Procurement Manager",
+            "VP Supply Chain",
+            "Director Operations",
         ]
         return ApprovalDecision(
             plan_id=UUID("12345678-1234-5678-1234-567812345678"),
             decision=decision_list[counter % 3],
             decided_by=decided_by_list[counter % 3],
             comments=f"Decision #{counter}: {'Approved' if counter % 3 == 0 else 'Rejected'} based on cost-benefit analysis.",
-            selected_option_id=UUID("87654321-4321-8765-4321-876543218765") if counter % 3 == 0 else None,
+            selected_option_id=UUID("87654321-4321-8765-4321-876543218765")
+            if counter % 3 == 0
+            else None,
         )
 
     def _build_agent_trace(self, counter: int) -> AgentTrace:
-        status_list: list[Literal["success", "error", "partial"]] = [
-            "success", "error", "partial"
-        ]
+        status_list: list[Literal["success", "error", "partial"]] = ["success", "error", "partial"]
         return AgentTrace(
             agent_name=f"test_agent_{counter % 5}",
             run_id=UUID("11111111-2222-3333-4444-555555555555"),
@@ -449,12 +474,16 @@ def _validate_response(response_text: str, schema: type[T]) -> T:
     try:
         data = json.loads(response_text)
     except json.JSONDecodeError as e:
-        raise LLMValidationError(f"Response is not valid JSON: {e}", validation_errors=[{"msg": str(e)}]) from e
+        raise LLMValidationError(
+            f"Response is not valid JSON: {e}", validation_errors=[{"msg": str(e)}]
+        ) from e
 
     try:
         return schema.model_validate(data)
     except ValidationError as e:
-        raise LLMValidationError(f"Response validation failed: {e}", validation_errors=[dict(err) for err in e.errors()]) from e
+        raise LLMValidationError(
+            f"Response validation failed: {e}", validation_errors=[dict(err) for err in e.errors()]
+        ) from e
 
 
 def _call_with_retry(

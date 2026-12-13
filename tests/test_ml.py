@@ -248,9 +248,7 @@ class TestThresholdSelection:
         # the 0.4 block (flag rate 35%), so the threshold must move to 0.9.
         probabilities = np.array([0.1] * 65 + [0.4] * 25 + [0.9] * 10)
         model = MagicMock()
-        model.predict_proba.return_value = np.column_stack(
-            [1.0 - probabilities, probabilities]
-        )
+        model.predict_proba.return_value = np.column_stack([1.0 - probabilities, probabilities])
         y_val = np.array([0] * 65 + [1] * 25 + [1] * 10)
 
         threshold, cost_curve = select_optimal_threshold(
@@ -304,7 +302,9 @@ class TestGenerateSHAPSummary:
     def test_generate_shap_summary(self, sample_data: tuple, tmp_path: Path) -> None:
         """Test SHAP summary plot generation."""
         train_df, val_df, _ = sample_data
-        X_train, y_train, X_val, y_val, _, _, preprocessor = prepare_features(train_df, val_df, train_df)
+        X_train, y_train, X_val, y_val, _, _, preprocessor = prepare_features(
+            train_df, val_df, train_df
+        )
 
         model = train_xgboost(X_train, y_train, X_val, y_val, use_gpu=False)
         feature_names = get_feature_names_after_preprocessing(preprocessor)
@@ -456,7 +456,9 @@ class TestIntegration:
 
         # Evaluate at threshold
         val_metrics = evaluate_model_at_threshold(calibrated_model, X_val, y_val, threshold, "val_")
-        test_metrics = evaluate_model_at_threshold(calibrated_model, X_test, y_test, threshold, "test_")
+        test_metrics = evaluate_model_at_threshold(
+            calibrated_model, X_test, y_test, threshold, "test_"
+        )
 
         # Train IsolationForest
         train_isolation_forest(X_train)
@@ -538,4 +540,3 @@ class TestCalibrationModelsPickling:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
-

@@ -28,7 +28,9 @@ class ControlTowerEvent(BaseModel):
     )
     order_id: str = Field(..., description="Order identifier associated with the event")
     payload: dict[str, Any] = Field(default_factory=dict, description="Event-specific payload")
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC), description="Event timestamp")
+    timestamp: datetime = Field(
+        default_factory=lambda: datetime.now(UTC), description="Event timestamp"
+    )
 
 
 # Type alias for async event handlers

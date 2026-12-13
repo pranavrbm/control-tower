@@ -171,6 +171,7 @@ def _get_orders():
         return orders
     return SYNTHETIC_ORDERS
 
+
 orders = all_orders[:samples]  # First N rows (default 10)
 ```
 

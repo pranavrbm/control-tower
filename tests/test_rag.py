@@ -43,7 +43,9 @@ class TestSyntheticNewsGeneration:
             assert event.event_type in NewsEventType
             assert event.severity in NewsEventSeverity
             assert event.source_name == "Simulated scenario library"
-            assert event.source_url is not None and event.source_url.startswith("simulated://scenario/")
+            assert event.source_url is not None and event.source_url.startswith(
+                "simulated://scenario/"
+            )
 
     def test_generate_synthetic_news_custom_count(self) -> None:
         """Test generating custom count of synthetic news events."""
@@ -57,7 +59,9 @@ class TestSyntheticNewsGeneration:
         # Verify all events have the correct simulated source
         for event in events:
             assert event.source_name == "Simulated scenario library"
-            assert event.source_url is not None and event.source_url.startswith("simulated://scenario/")
+            assert event.source_url is not None and event.source_url.startswith(
+                "simulated://scenario/"
+            )
 
     def test_synthetic_news_covers_regions(self) -> None:
         """Test that synthetic news covers expected regions."""
@@ -160,9 +164,10 @@ class TestBM25Index:
         assert len(results) <= 5
 
         for _, _, event in results:
-            assert any("East Asia" in r for r in event.affected_regions) or \
-                   any("China" in c or "Taiwan" in c or "Japan" in c or "South Korea" in c
-                       for c in event.affected_countries)
+            assert any("East Asia" in r for r in event.affected_regions) or any(
+                "China" in c or "Taiwan" in c or "Japan" in c or "South Korea" in c
+                for c in event.affected_countries
+            )
 
     def test_bm25_search_no_results_for_unrelated_query(self) -> None:
         """Test BM25 search returns empty for completely unrelated query."""

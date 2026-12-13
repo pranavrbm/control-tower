@@ -226,6 +226,7 @@ def _deterministic_random(seed: int) -> np.random.Generator:
 
 class RegionTemplate(TypedDict):
     """Type for region supplier template."""
+
     countries: list[str]
     base_on_time: float
     base_lead_time: int
@@ -246,7 +247,13 @@ def _generate_realistic_suppliers() -> pd.DataFrame:
             "base_lead_time": 14,
             "base_cost_mult": 1.0,
             "base_capacity": 0.88,
-            "specialties": ["Semiconductors", "Passive Components", "Connectors", "PCB & Assembly", "Memory"],
+            "specialties": [
+                "Semiconductors",
+                "Passive Components",
+                "Connectors",
+                "PCB & Assembly",
+                "Memory",
+            ],
         },
         "Southeast Asia": {
             "countries": ["Vietnam", "Malaysia", "Thailand", "Singapore"],
@@ -254,7 +261,12 @@ def _generate_realistic_suppliers() -> pd.DataFrame:
             "base_lead_time": 18,
             "base_cost_mult": 0.95,
             "base_capacity": 0.82,
-            "specialties": ["Electromechanical", "Power Management", "PCB & Assembly", "Logistics & Freight"],
+            "specialties": [
+                "Electromechanical",
+                "Power Management",
+                "PCB & Assembly",
+                "Logistics & Freight",
+            ],
         },
         "Europe": {
             "countries": ["Germany", "Netherlands", "France", "Italy", "Poland"],
@@ -262,7 +274,13 @@ def _generate_realistic_suppliers() -> pd.DataFrame:
             "base_lead_time": 10,
             "base_cost_mult": 1.25,
             "base_capacity": 0.90,
-            "specialties": ["Sensors", "Optoelectronics", "Power Management", "Connectors", "Logistics & Freight"],
+            "specialties": [
+                "Sensors",
+                "Optoelectronics",
+                "Power Management",
+                "Connectors",
+                "Logistics & Freight",
+            ],
         },
         "North America": {
             "countries": ["USA", "Mexico", "Canada"],
@@ -270,7 +288,13 @@ def _generate_realistic_suppliers() -> pd.DataFrame:
             "base_lead_time": 7,
             "base_cost_mult": 1.35,
             "base_capacity": 0.85,
-            "specialties": ["Semiconductors", "Sensors", "Memory", "Logistics & Freight", "Electromechanical"],
+            "specialties": [
+                "Semiconductors",
+                "Sensors",
+                "Memory",
+                "Logistics & Freight",
+                "Electromechanical",
+            ],
         },
         "South Asia": {
             "countries": ["India", "Bangladesh", "Sri Lanka"],
@@ -278,7 +302,12 @@ def _generate_realistic_suppliers() -> pd.DataFrame:
             "base_lead_time": 21,
             "base_cost_mult": 0.85,
             "base_capacity": 0.75,
-            "specialties": ["Passive Components", "PCB & Assembly", "Logistics & Freight", "Connectors"],
+            "specialties": [
+                "Passive Components",
+                "PCB & Assembly",
+                "Logistics & Freight",
+                "Connectors",
+            ],
         },
     }
 
@@ -317,7 +346,9 @@ def _generate_realistic_suppliers() -> pd.DataFrame:
             suppliers.append(supplier)
 
     df = pd.DataFrame(suppliers)
-    log.info("Generated %d deterministic suppliers across %d regions", len(df), len(SUPPLIER_REGIONS))
+    log.info(
+        "Generated %d deterministic suppliers across %d regions", len(df), len(SUPPLIER_REGIONS)
+    )
     return df
 
 
@@ -408,10 +439,17 @@ def _filter_valid_vendors(df: pd.DataFrame) -> pd.DataFrame | None:
     if len(vendor_counts) < min_shipments:
         # If fewer than 5 unique vendors total, keep all (for test fixtures)
         valid_vendors = vendor_counts.index.tolist()
-        log.info("Fewer than %d unique vendors (%d); keeping all", min_shipments, len(vendor_counts))
+        log.info(
+            "Fewer than %d unique vendors (%d); keeping all", min_shipments, len(vendor_counts)
+        )
     else:
         valid_vendors = vendor_counts[vendor_counts >= min_shipments].index.tolist()
-        log.info("Keeping %d vendors with >=%d shipments (out of %d unique)", len(valid_vendors), min_shipments, len(vendor_counts))
+        log.info(
+            "Keeping %d vendors with >=%d shipments (out of %d unique)",
+            len(valid_vendors),
+            min_shipments,
+            len(vendor_counts),
+        )
 
     df = df[df["vendor"].isin(valid_vendors)].copy()
     if df.empty:
@@ -443,9 +481,11 @@ def _compute_vendor_metrics(df: pd.DataFrame) -> pd.DataFrame | None:
     vendor_groups = df.groupby("vendor")
 
     # Country: most frequent per vendor
-    country_mode = vendor_groups["country"].agg(
-        lambda x: x.mode().iloc[0] if not x.mode().empty else None
-    ).rename("country")
+    country_mode = (
+        vendor_groups["country"]
+        .agg(lambda x: x.mode().iloc[0] if not x.mode().empty else None)
+        .rename("country")
+    )
 
     # Category: most frequent product group, fallback to sub classification, then "General"
     def get_category(group: pd.DataFrame) -> str:
@@ -472,7 +512,9 @@ def _compute_vendor_metrics(df: pd.DataFrame) -> pd.DataFrame | None:
         total = len(valid)
         return float(on_time) / float(total) if total > 0 else np.nan
 
-    on_time_rates = vendor_groups.apply(compute_on_time_rate, include_groups=False).rename("on_time_rate")
+    on_time_rates = vendor_groups.apply(compute_on_time_rate, include_groups=False).rename(
+        "on_time_rate"
+    )
 
     # Avg lead time: median positive (delivered - po_sent).dt.days
     def compute_lead_time(group: pd.DataFrame) -> float:
@@ -488,7 +530,9 @@ def _compute_vendor_metrics(df: pd.DataFrame) -> pd.DataFrame | None:
             return np.nan
         return float(positive_leads.median())
 
-    lead_times = vendor_groups.apply(compute_lead_time, include_groups=False).rename("avg_lead_time_days")
+    lead_times = vendor_groups.apply(compute_lead_time, include_groups=False).rename(
+        "avg_lead_time_days"
+    )
 
     # Unit cost multiplier: vendor median unit price / overall product-group median
     # First compute overall median per product group
@@ -513,7 +557,9 @@ def _compute_vendor_metrics(df: pd.DataFrame) -> pd.DataFrame | None:
             return float(vendor_median / global_median)
         return np.nan
 
-    cost_multipliers = vendor_groups.apply(compute_cost_mult, include_groups=False).rename("unit_cost_multiplier")
+    cost_multipliers = vendor_groups.apply(compute_cost_mult, include_groups=False).rename(
+        "unit_cost_multiplier"
+    )
 
     # Capacity score: scale log1p(total line item quantity) across vendors to [0.50, 0.99]
     total_qty = vendor_groups["line item quantity"].sum().rename("total_qty")
@@ -525,9 +571,10 @@ def _compute_vendor_metrics(df: pd.DataFrame) -> pd.DataFrame | None:
     capacity_scaled = capacity_scaled.rename("capacity_score")
 
     # 7. Assemble vendor metrics DataFrame
-    vendor_metrics = pd.concat([
-        country_mode, category_mode, on_time_rates, lead_times, cost_multipliers, capacity_scaled
-    ], axis=1).reset_index()
+    vendor_metrics = pd.concat(
+        [country_mode, category_mode, on_time_rates, lead_times, cost_multipliers, capacity_scaled],
+        axis=1,
+    ).reset_index()
 
     vendor_metrics.rename(columns={"vendor": "supplier_name"}, inplace=True)
     return vendor_metrics
@@ -535,6 +582,7 @@ def _compute_vendor_metrics(df: pd.DataFrame) -> pd.DataFrame | None:
 
 def _add_region_and_ids(vendor_metrics: pd.DataFrame) -> pd.DataFrame:
     """Add region mapping and generate supplier IDs."""
+
     # 8. Map country to standard region
     def map_region(country_val: str | None) -> str:
         if pd.isna(country_val) or not isinstance(country_val, str):
@@ -546,7 +594,7 @@ def _add_region_and_ids(vendor_metrics: pd.DataFrame) -> pd.DataFrame:
 
     # 9. Generate deterministic supplier IDs (SUP-SCMS-001, SUP-SCMS-002, ...)
     vendor_metrics["supplier_id"] = [
-        f"SUP-SCMS-{idx+1:03d}" for idx in range(len(vendor_metrics))
+        f"SUP-SCMS-{idx + 1:03d}" for idx in range(len(vendor_metrics))
     ]
 
     return vendor_metrics
@@ -559,7 +607,9 @@ def _apply_fallbacks_and_validate(vendor_metrics: pd.DataFrame) -> pd.DataFrame:
     global_on_time_median = vendor_metrics["on_time_rate"].median()
     if pd.isna(global_on_time_median):
         global_on_time_median = 0.85  # reasonable default
-    vendor_metrics["on_time_rate"] = vendor_metrics["on_time_rate"].fillna(global_on_time_median).clip(0.0, 1.0)
+    vendor_metrics["on_time_rate"] = (
+        vendor_metrics["on_time_rate"].fillna(global_on_time_median).clip(0.0, 1.0)
+    )
 
     # Late rate: computed from on_time_rate
     vendor_metrics["late_rate"] = 1.0 - vendor_metrics["on_time_rate"]
@@ -568,19 +618,35 @@ def _apply_fallbacks_and_validate(vendor_metrics: pd.DataFrame) -> pd.DataFrame:
     global_lead_median = vendor_metrics["avg_lead_time_days"].median()
     if pd.isna(global_lead_median):
         global_lead_median = 14.0
-    vendor_metrics["avg_lead_time_days"] = vendor_metrics["avg_lead_time_days"].fillna(global_lead_median)
-    vendor_metrics["avg_lead_time_days"] = vendor_metrics["avg_lead_time_days"].clip(lower=1).round().astype(int)
+    vendor_metrics["avg_lead_time_days"] = vendor_metrics["avg_lead_time_days"].fillna(
+        global_lead_median
+    )
+    vendor_metrics["avg_lead_time_days"] = (
+        vendor_metrics["avg_lead_time_days"].clip(lower=1).round().astype(int)
+    )
 
     # Cost multiplier: fallback 1.0, clipped to [0.5, 2.5]
-    vendor_metrics["unit_cost_multiplier"] = vendor_metrics["unit_cost_multiplier"].fillna(1.0).clip(0.5, 2.5)
+    vendor_metrics["unit_cost_multiplier"] = (
+        vendor_metrics["unit_cost_multiplier"].fillna(1.0).clip(0.5, 2.5)
+    )
 
     # Capacity score: already scaled to [0.50, 0.99], but ensure no NaN
-    vendor_metrics["capacity_score"] = vendor_metrics["capacity_score"].fillna(0.75).clip(0.50, 0.99)
+    vendor_metrics["capacity_score"] = (
+        vendor_metrics["capacity_score"].fillna(0.75).clip(0.50, 0.99)
+    )
 
     # 11. Select and order output columns to match expected schema
     output_cols = [
-        "supplier_id", "supplier_name", "region", "country", "category",
-        "on_time_rate", "late_rate", "avg_lead_time_days", "unit_cost_multiplier", "capacity_score"
+        "supplier_id",
+        "supplier_name",
+        "region",
+        "country",
+        "category",
+        "on_time_rate",
+        "late_rate",
+        "avg_lead_time_days",
+        "unit_cost_multiplier",
+        "capacity_score",
     ]
 
     # Ensure zero NaNs
@@ -695,10 +761,10 @@ def query_alternate_suppliers(
 
     # Composite score
     filtered["composite_score"] = (
-        0.40 * filtered["on_time_rate"] +
-        0.25 * filtered["capacity_score"] +
-        0.20 * filtered["lead_time_score"] +
-        0.15 * filtered["cost_score"]
+        0.40 * filtered["on_time_rate"]
+        + 0.25 * filtered["capacity_score"]
+        + 0.20 * filtered["lead_time_score"]
+        + 0.15 * filtered["cost_score"]
     )
 
     # Sort by composite score descending
@@ -710,24 +776,30 @@ def query_alternate_suppliers(
     # Convert to list of dicts
     result = []
     for _, row in top_suppliers.iterrows():
-        result.append({
-            "supplier_id": row["supplier_id"],
-            "supplier_name": row["supplier_name"],
-            "region": row["region"],
-            "country": row["country"],
-            "category": row["category"],
-            "on_time_rate": float(row["on_time_rate"]),
-            "avg_lead_time_days": int(row["avg_lead_time_days"]),
-            "unit_cost_multiplier": float(row["unit_cost_multiplier"]),
-            "capacity_score": float(row["capacity_score"]),
-            "composite_score": float(row["composite_score"]),
-        })
+        result.append(
+            {
+                "supplier_id": row["supplier_id"],
+                "supplier_name": row["supplier_name"],
+                "region": row["region"],
+                "country": row["country"],
+                "category": row["category"],
+                "on_time_rate": float(row["on_time_rate"]),
+                "avg_lead_time_days": int(row["avg_lead_time_days"]),
+                "unit_cost_multiplier": float(row["unit_cost_multiplier"]),
+                "capacity_score": float(row["capacity_score"]),
+                "composite_score": float(row["composite_score"]),
+            }
+        )
 
-    log.info("Found %d alternate suppliers for region=%s, category=%s", len(result), region, category)
+    log.info(
+        "Found %d alternate suppliers for region=%s, category=%s", len(result), region, category
+    )
     return result
 
 
-def get_supplier_by_id(supplier_id: str, supplier_df: pd.DataFrame | None = None) -> dict[str, Any] | None:
+def get_supplier_by_id(
+    supplier_id: str, supplier_df: pd.DataFrame | None = None
+) -> dict[str, Any] | None:
     """Get supplier details by ID.
 
     Args:
@@ -759,7 +831,6 @@ def get_supplier_by_id(supplier_id: str, supplier_df: pd.DataFrame | None = None
 
 
 if __name__ == "__main__":
-
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
@@ -768,7 +839,18 @@ if __name__ == "__main__":
     # Build supplier table
     df = build_supplier_table()
     print(f"Built supplier table with {len(df)} suppliers")
-    print(df[["supplier_id", "supplier_name", "region", "category", "on_time_rate", "avg_lead_time_days"]].to_string())
+    print(
+        df[
+            [
+                "supplier_id",
+                "supplier_name",
+                "region",
+                "category",
+                "on_time_rate",
+                "avg_lead_time_days",
+            ]
+        ].to_string()
+    )
 
     # Test query
     print("\n--- Query: East Asia, Semiconductors ---")

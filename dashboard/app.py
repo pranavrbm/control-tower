@@ -151,9 +151,7 @@ async def api_get(client: httpx.AsyncClient, endpoint: str) -> Any:
             return None
 
 
-async def api_post(
-    client: httpx.AsyncClient, endpoint: str, json_data: dict[str, Any]
-) -> Any:
+async def api_post(client: httpx.AsyncClient, endpoint: str, json_data: dict[str, Any]) -> Any:
     """Make POST request to API."""
     try:
         response = await client.post(f"{API_URL}{endpoint}", json=json_data, timeout=60.0)
@@ -169,6 +167,7 @@ async def api_post(
 # ============================================================================
 # Streamlit UI Components
 # ============================================================================
+
 
 def render_sidebar() -> dict[str, Any]:
     """Render sidebar and return user selections."""
@@ -186,7 +185,12 @@ def render_sidebar() -> dict[str, Any]:
     )
     default_threshold = get_risk_threshold()
     risk_threshold = st.sidebar.slider(
-        "Risk Threshold", 0.0, 1.0, default_threshold, 0.05, help="Probability threshold for high-risk classification"
+        "Risk Threshold",
+        0.0,
+        1.0,
+        default_threshold,
+        0.05,
+        help="Probability threshold for high-risk classification",
     )
     max_budget = st.sidebar.number_input(
         "Max Budget (USD)",
@@ -257,7 +261,9 @@ def _render_risk_details(risk_result: dict[str, Any]) -> None:
         st.write("**SHAP Drivers:**")
         for driver in risk_result["shap_drivers"]:
             direction_icon = "🔴" if driver.get("direction") == "increases" else "🟢"
-            st.write(f"  {direction_icon} {driver.get('feature_name')}: {driver.get('shap_value', 0):.3f} ({driver.get('direction')})")
+            st.write(
+                f"  {direction_icon} {driver.get('feature_name')}: {driver.get('shap_value', 0):.3f} ({driver.get('direction')})"
+            )
     elif risk_result.get("top_3_shap_reasons"):
         st.write("**Top SHAP Drivers (legacy):**")
         for reason in risk_result["top_3_shap_reasons"]:
@@ -275,10 +281,12 @@ def _render_root_cause_and_news(detail: dict[str, Any]) -> None:
         st.write("**Retrieved News Events:**")
         for event in detail["news_events"]:
             # Check if this is a simulated scenario event
-            source_name = event.get('source_name', '')
+            source_name = event.get("source_name", "")
             is_simulated = source_name == "Simulated scenario library"
             badge = " 🏷️ **Simulated scenario**" if is_simulated else ""
-            st.write(f"  - **{event.get('title', 'N/A')}** ({event.get('event_type', 'N/A')}, {event.get('severity', 'N/A')}){badge}")
+            st.write(
+                f"  - **{event.get('title', 'N/A')}** ({event.get('event_type', 'N/A')}, {event.get('severity', 'N/A')}){badge}"
+            )
             st.write(f"    {event.get('summary', 'N/A')[:200]}...")
 
 
@@ -287,19 +295,23 @@ def _render_plan_details(plan: dict[str, Any]) -> None:
     st.write(f"**Plan ID:** {plan.get('plan_id', 'N/A')}")
     st.write(f"**Status:** {plan.get('status', 'N/A')}")
     st.write(f"**Total Est. Cost:** ${plan.get('total_estimated_cost_usd', 0):,.2f}")
-    st.write(f"**Total Est. Delay Reduction:** {plan.get('total_estimated_delay_reduction_days', 0):.1f} days")
+    st.write(
+        f"**Total Est. Delay Reduction:** {plan.get('total_estimated_delay_reduction_days', 0):.1f} days"
+    )
 
     if plan.get("options"):
         st.write("**Mitigation Options:**")
         options_df = []
         for opt in plan["options"]:
-            options_df.append({
-                "Action": opt.get("action_type", "N/A"),
-                "Description": opt.get("description", "N/A"),
-                "Cost (USD)": f"${opt.get('estimated_cost_usd', 0):,.0f}",
-                "Delay Reduction (days)": f"{opt.get('estimated_delay_reduction_days', 0):.1f}",
-                "Confidence": f"{opt.get('confidence', 0):.0%}",
-            })
+            options_df.append(
+                {
+                    "Action": opt.get("action_type", "N/A"),
+                    "Description": opt.get("description", "N/A"),
+                    "Cost (USD)": f"${opt.get('estimated_cost_usd', 0):,.0f}",
+                    "Delay Reduction (days)": f"{opt.get('estimated_delay_reduction_days', 0):.1f}",
+                    "Confidence": f"{opt.get('confidence', 0):.0%}",
+                }
+            )
         st.dataframe(options_df, use_container_width=True, hide_index=True)
 
 
@@ -316,7 +328,9 @@ def _render_approval_buttons(wf: dict[str, Any], client: httpx.AsyncClient) -> N
     btn_col1, btn_col2, btn_col3 = st.columns(3)
 
     with btn_col1:
-        if st.button("Approve", key=f"approve_{wf['thread_id']}", type="primary", use_container_width=True):
+        if st.button(
+            "Approve", key=f"approve_{wf['thread_id']}", type="primary", use_container_width=True
+        ):
             asyncio.run(_handle_approval(client, wf["thread_id"], "approve", comments))
 
     with btn_col2:
@@ -328,12 +342,18 @@ def _render_approval_buttons(wf: dict[str, Any], client: httpx.AsyncClient) -> N
             asyncio.run(_handle_approval(client, wf["thread_id"], "request_changes", comments))
 
 
-async def _handle_approval(client: httpx.AsyncClient, thread_id: str, decision: str, comments: str) -> None:
+async def _handle_approval(
+    client: httpx.AsyncClient, thread_id: str, decision: str, comments: str
+) -> None:
     """Handle approval button click."""
     try:
         result = await client.post(
             f"{API_URL}/workflows/{thread_id}/approve",
-            json={"decision": decision, "decided_by": "Control Tower Operator", "comments": comments},
+            json={
+                "decision": decision,
+                "decided_by": "Control Tower Operator",
+                "comments": comments,
+            },
             timeout=60.0,
         )
         if result.status_code == HTTP_OK:
@@ -390,7 +410,11 @@ def render_approval_queue(workflows: list[dict[str, Any]], client: httpx.AsyncCl
                     if detail:
                         st.session_state[f"wf_detail_{wf['thread_id']}"] = detail
                     else:
-                        detail = {"plan": None, "risk_result": None, "root_cause_summary": "Loading..."}
+                        detail = {
+                            "plan": None,
+                            "risk_result": None,
+                            "root_cause_summary": "Loading...",
+                        }
 
                 if detail.get("risk_result"):
                     _render_risk_details(detail["risk_result"])
@@ -422,7 +446,9 @@ def _render_risk_and_shap(risk_result: dict[str, Any]) -> None:
         st.write("**SHAP Drivers:**")
         for driver in risk_result["shap_drivers"]:
             direction_icon = "🔴" if driver.get("direction") == "increases" else "🟢"
-            st.write(f"  {direction_icon} {driver.get('feature_name')}: {driver.get('shap_value', 0):.3f} ({driver.get('direction')})")
+            st.write(
+                f"  {direction_icon} {driver.get('feature_name')}: {driver.get('shap_value', 0):.3f} ({driver.get('direction')})"
+            )
     elif risk_result.get("top_3_shap_reasons"):
         st.write("**Top SHAP Drivers (legacy):**")
         for reason in risk_result["top_3_shap_reasons"]:
@@ -433,19 +459,23 @@ def _render_plan_info(plan: dict[str, Any]) -> None:
     """Render plan information and mitigation options."""
     st.write("**Plan Status:**", plan.get("status", "N/A"))
     st.write("**Total Cost:**", f"${plan.get('total_estimated_cost_usd', 0):,.2f}")
-    st.write("**Delay Reduction:**", f"{plan.get('total_estimated_delay_reduction_days', 0):.1f} days")
+    st.write(
+        "**Delay Reduction:**", f"{plan.get('total_estimated_delay_reduction_days', 0):.1f} days"
+    )
 
     if plan.get("options"):
         st.write("**Mitigation Options:**")
         options_df = []
         for opt in plan["options"]:
-            options_df.append({
-                "Action": opt.get("action_type", "N/A"),
-                "Description": opt.get("description", "N/A"),
-                "Cost (USD)": f"${opt.get('estimated_cost_usd', 0):,.0f}",
-                "Delay Reduction (days)": f"{opt.get('estimated_delay_reduction_days', 0):.1f}",
-                "Confidence": f"{opt.get('confidence', 0):.0%}",
-            })
+            options_df.append(
+                {
+                    "Action": opt.get("action_type", "N/A"),
+                    "Description": opt.get("description", "N/A"),
+                    "Cost (USD)": f"${opt.get('estimated_cost_usd', 0):,.0f}",
+                    "Delay Reduction (days)": f"{opt.get('estimated_delay_reduction_days', 0):.1f}",
+                    "Confidence": f"{opt.get('confidence', 0):.0%}",
+                }
+            )
         st.dataframe(options_df, use_container_width=True, hide_index=True)
 
 
@@ -454,13 +484,15 @@ def _render_agent_traces(traces: list[dict[str, Any]]) -> None:
     if traces:
         trace_data = []
         for t in traces:
-            trace_data.append({
-                "Agent": t.get("agent_name", "N/A"),
-                "Status": t.get("status", "N/A"),
-                "Latency (ms)": f"{t.get('duration_ms', 0):.1f}",
-                "LLM Calls": t.get("llm_calls", 0),
-                "Tokens": t.get("tokens_used", 0),
-            })
+            trace_data.append(
+                {
+                    "Agent": t.get("agent_name", "N/A"),
+                    "Status": t.get("status", "N/A"),
+                    "Latency (ms)": f"{t.get('duration_ms', 0):.1f}",
+                    "LLM Calls": t.get("llm_calls", 0),
+                    "Tokens": t.get("tokens_used", 0),
+                }
+            )
         st.dataframe(trace_data, use_container_width=True, hide_index=True)
     else:
         st.info("No traces available")
@@ -475,7 +507,9 @@ def render_workflow_inspector(workflows: list[dict[str, Any]], client: httpx.Asy
         return
 
     # Select workflow
-    options = {f"{w['thread_id']} ({w['order_id']}) - {w['status']}": w["thread_id"] for w in workflows}
+    options = {
+        f"{w['thread_id']} ({w['order_id']}) - {w['status']}": w["thread_id"] for w in workflows
+    }
     selected_label = st.selectbox("Select Workflow", list(options.keys()))
     thread_id = options[selected_label]
 
@@ -503,10 +537,12 @@ def render_workflow_inspector(workflows: list[dict[str, Any]], client: httpx.Asy
         if detail.get("news_events"):
             st.write("**Retrieved News Events:**")
             for event in detail["news_events"]:
-                source_name = event.get('source_name', '')
+                source_name = event.get("source_name", "")
                 is_simulated = source_name == "Simulated scenario library"
                 badge = " 🏷️ **Simulated scenario**" if is_simulated else ""
-                st.write(f"  - **{event.get('title', 'N/A')}** ({event.get('event_type', 'N/A')}, {event.get('severity', 'N/A')}){badge}")
+                st.write(
+                    f"  - **{event.get('title', 'N/A')}** ({event.get('event_type', 'N/A')}, {event.get('severity', 'N/A')}){badge}"
+                )
                 st.write(f"    {event.get('summary', 'N/A')[:200]}...")
 
         if detail.get("plan"):
@@ -547,7 +583,9 @@ def render_event_stream(client: httpx.AsyncClient) -> None:
             else:
                 ts_str = "N/A"
 
-            with st.expander(f"[{ts_str}] {event.get('event_type', 'N/A')} - Order: {event.get('order_id', 'N/A')}"):
+            with st.expander(
+                f"[{ts_str}] {event.get('event_type', 'N/A')} - Order: {event.get('order_id', 'N/A')}"
+            ):
                 st.json(event)
     else:
         st.info("No events available")
@@ -556,6 +594,7 @@ def render_event_stream(client: httpx.AsyncClient) -> None:
 # ============================================================================
 # Main App
 # ============================================================================
+
 
 def main() -> None:
     """Main Streamlit application entrypoint."""
@@ -584,21 +623,31 @@ def main() -> None:
         health = asyncio.run(api_get(client, "/health"))
 
     if health:
-        sidebar["health_placeholder"].success(f"✅ Healthy | Active: {health.get('active_workflows', 0)} | Pending: {health.get('pending_approvals', 0)}")
+        sidebar["health_placeholder"].success(
+            f"✅ Healthy | Active: {health.get('active_workflows', 0)} | Pending: {health.get('pending_approvals', 0)}"
+        )
     else:
         sidebar["health_placeholder"].error("❌ API Unavailable")
 
     # Handle single order workflow trigger
     if sidebar["submitted"]:
         try:
-            result = asyncio.run(api_post(client, "/workflows/run", {
-                "order_id": sidebar["order_id"],
-                "risk_threshold": sidebar["risk_threshold"],
-                "max_budget_usd": sidebar["max_budget"],
-                "use_fake_llm": sidebar["use_fake_llm"],
-            }))
+            result = asyncio.run(
+                api_post(
+                    client,
+                    "/workflows/run",
+                    {
+                        "order_id": sidebar["order_id"],
+                        "risk_threshold": sidebar["risk_threshold"],
+                        "max_budget_usd": sidebar["max_budget"],
+                        "use_fake_llm": sidebar["use_fake_llm"],
+                    },
+                )
+            )
             if result:
-                st.success(f"Workflow started: {result.get('thread_id')} - Status: {result.get('status')}")
+                st.success(
+                    f"Workflow started: {result.get('thread_id')} - Status: {result.get('status')}"
+                )
                 st.rerun()
             else:
                 st.error("Failed to start workflow")
@@ -608,13 +657,21 @@ def main() -> None:
     # Handle simulator trigger
     if sidebar["sim_button"]:
         try:
-            result = asyncio.run(api_post(client, "/sim/trigger", {
-                "count": sidebar["sim_count"],
-                "trigger_workflows": sidebar["sim_trigger_workflows"],
-                "use_fake_llm": sidebar["use_fake_llm"],
-            }))
+            result = asyncio.run(
+                api_post(
+                    client,
+                    "/sim/trigger",
+                    {
+                        "count": sidebar["sim_count"],
+                        "trigger_workflows": sidebar["sim_trigger_workflows"],
+                        "use_fake_llm": sidebar["use_fake_llm"],
+                    },
+                )
+            )
             if result:
-                st.success(f"Simulator completed: {result['events_generated']} events, {result['workflows_triggered']} workflows triggered")
+                st.success(
+                    f"Simulator completed: {result['events_generated']} events, {result['workflows_triggered']} workflows triggered"
+                )
                 st.rerun()
             else:
                 st.error("Failed to run simulator")
@@ -631,7 +688,9 @@ def main() -> None:
     render_kpi_strip(metrics)
 
     # Tabs
-    tab1, tab2, tab3 = st.tabs(["📋 HITL Approval Queue", "🔍 Workflow & Trace Inspector", "📡 Live Event Stream"])
+    tab1, tab2, tab3 = st.tabs(
+        ["📋 HITL Approval Queue", "🔍 Workflow & Trace Inspector", "📡 Live Event Stream"]
+    )
 
     with tab1:
         render_approval_queue(workflows, client)

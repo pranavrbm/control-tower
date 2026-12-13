@@ -22,9 +22,15 @@ class OrderMitigationProblem(BaseModel):
     """A single order's mitigation problem with candidate options."""
 
     order_id: str = Field(..., description="Unique order identifier")
-    base_delay_days: float = Field(..., ge=0.0, description="Expected delay in days without mitigation")
-    sla_penalty_per_day_usd: float = Field(..., ge=0.0, description="SLA penalty per day of delay in USD")
-    late_probability: float = Field(..., ge=0.0, le=1.0, description="Probability of late delivery (0-1)")
+    base_delay_days: float = Field(
+        ..., ge=0.0, description="Expected delay in days without mitigation"
+    )
+    sla_penalty_per_day_usd: float = Field(
+        ..., ge=0.0, description="SLA penalty per day of delay in USD"
+    )
+    late_probability: float = Field(
+        ..., ge=0.0, le=1.0, description="Probability of late delivery (0-1)"
+    )
     quantity: int = Field(..., gt=0, description="Order quantity")
     candidate_options: list[MitigationOption] = Field(
         ..., min_length=1, description="Available mitigation options for this order"
@@ -218,7 +224,9 @@ def _build_cp_model(  # noqa: PLR0912, PLR0915
             mitigation_cost_cents = _usd_to_cents(option.estimated_cost_usd)
             delay_reduction_hundredths = _days_to_hundredths(option.estimated_delay_reduction_days)
 
-            residual_delay = max(0.0, problem.base_delay_days - option.estimated_delay_reduction_days)
+            residual_delay = max(
+                0.0, problem.base_delay_days - option.estimated_delay_reduction_days
+            )
             expected_penalty_usd = (
                 problem.late_probability * residual_delay * problem.sla_penalty_per_day_usd
             )
@@ -277,7 +285,9 @@ def _build_cp_model(  # noqa: PLR0912, PLR0915
 
     # Constraint: Minimum total delay reduction
     if constraints.min_delay_reduction_days > 0:
-        min_reduction_hundredths = _days_to_hundredths(constraints.min_delay_reduction_days)  # DELAY_SCALE = 100
+        min_reduction_hundredths = _days_to_hundredths(
+            constraints.min_delay_reduction_days
+        )  # DELAY_SCALE = 100
         reduction_terms: list[cp_model.LinearExpr] = []
         for (order_id, idx), var in x.items():
             data = option_data[(order_id, idx)]
@@ -777,4 +787,3 @@ if __name__ == "__main__":
         _run_demo()
     else:
         print("Usage: uv run python -m optimizer.mitigation_solver --demo")
-

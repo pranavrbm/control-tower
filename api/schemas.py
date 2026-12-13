@@ -17,7 +17,9 @@ class HealthResponse(BaseModel):
     active_workflows: int = Field(..., description="Number of active workflows")
     pending_approvals: int = Field(..., description="Number of workflows awaiting approval")
     langfuse_enabled: bool = Field(..., description="Whether Langfuse tracing is enabled")
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC), description="Response timestamp")
+    timestamp: datetime = Field(
+        default_factory=lambda: datetime.now(UTC), description="Response timestamp"
+    )
 
 
 class WorkflowRunRequest(BaseModel):
@@ -27,8 +29,15 @@ class WorkflowRunRequest(BaseModel):
 
     order_id: int | str = Field(..., description="Order identifier to process")
     thread_id: str | None = Field(default=None, description="Optional thread ID for checkpointing")
-    risk_threshold: float | None = Field(default=None, ge=0.0, le=1.0, description="Risk threshold for high-risk classification (default: loaded via core.config.get_risk_threshold())")
-    max_budget_usd: float = Field(default=15000.0, ge=0.0, description="Maximum mitigation budget in USD")
+    risk_threshold: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=1.0,
+        description="Risk threshold for high-risk classification (default: loaded via core.config.get_risk_threshold())",
+    )
+    max_budget_usd: float = Field(
+        default=15000.0, ge=0.0, description="Maximum mitigation budget in USD"
+    )
     use_fake_llm: bool = Field(default=False, description="Use FakeLLM for testing (no API calls)")
 
 
@@ -38,14 +47,24 @@ class WorkflowRunResponse(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     thread_id: str = Field(..., description="Thread ID for the workflow")
-    status: Literal["completed", "awaiting_approval", "rejected", "error"] = Field(..., description="Workflow status")
+    status: Literal["completed", "awaiting_approval", "rejected", "error"] = Field(
+        ..., description="Workflow status"
+    )
     risk_result: dict[str, Any] | None = Field(default=None, description="Risk prediction result")
     plan: dict[str, Any] | None = Field(default=None, description="Mitigation plan (if high-risk)")
-    root_cause_summary: str | None = Field(default=None, description="Root cause summary from investigator")
-    execution_summary: str | None = Field(default=None, description="Execution summary (if completed)")
+    root_cause_summary: str | None = Field(
+        default=None, description="Root cause summary from investigator"
+    )
+    execution_summary: str | None = Field(
+        default=None, description="Execution summary (if completed)"
+    )
     traces: list[dict[str, Any]] = Field(default_factory=list, description="Agent execution traces")
-    interrupt_payload: dict[str, Any] | None = Field(default=None, description="Interrupt payload if paused")
-    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC), description="Workflow creation timestamp")
+    interrupt_payload: dict[str, Any] | None = Field(
+        default=None, description="Interrupt payload if paused"
+    )
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(UTC), description="Workflow creation timestamp"
+    )
 
 
 class WorkflowSummary(BaseModel):
@@ -55,9 +74,15 @@ class WorkflowSummary(BaseModel):
 
     thread_id: str = Field(..., description="Thread ID")
     order_id: str = Field(..., description="Order ID")
-    status: Literal["completed", "awaiting_approval", "rejected", "error", "executing"] = Field(..., description="Workflow status")
-    risk_probability: float | None = Field(default=None, description="Risk probability if available")
-    total_cost_usd: float | None = Field(default=None, description="Total mitigation cost if available")
+    status: Literal["completed", "awaiting_approval", "rejected", "error", "executing"] = Field(
+        ..., description="Workflow status"
+    )
+    risk_probability: float | None = Field(
+        default=None, description="Risk probability if available"
+    )
+    total_cost_usd: float | None = Field(
+        default=None, description="Total mitigation cost if available"
+    )
     created_at: datetime = Field(..., description="Workflow creation timestamp")
     updated_at: datetime | None = Field(default=None, description="Last update timestamp")
 
@@ -69,7 +94,9 @@ class WorkflowDetailResponse(BaseModel):
 
     thread_id: str = Field(..., description="Thread ID")
     order_id: str = Field(..., description="Order ID")
-    status: Literal["completed", "awaiting_approval", "rejected", "error", "executing"] = Field(..., description="Workflow status")
+    status: Literal["completed", "awaiting_approval", "rejected", "error", "executing"] = Field(
+        ..., description="Workflow status"
+    )
     risk_result: dict[str, Any] | None = Field(default=None, description="Risk prediction result")
     plan: dict[str, Any] | None = Field(default=None, description="Mitigation plan")
     root_cause_summary: str | None = Field(default=None, description="Root cause summary")
@@ -84,8 +111,14 @@ class ApprovalRequest(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    decision: Literal["approve", "reject", "request_changes"] = Field(..., description="Approval decision")
-    decided_by: str = Field(default="Control Tower Operator", min_length=1, description="Person/role making the decision")
+    decision: Literal["approve", "reject", "request_changes"] = Field(
+        ..., description="Approval decision"
+    )
+    decided_by: str = Field(
+        default="Control Tower Operator",
+        min_length=1,
+        description="Person/role making the decision",
+    )
     comments: str | None = Field(default=None, description="Optional comments on the decision")
 
 
@@ -95,11 +128,17 @@ class ApprovalResponse(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     thread_id: str = Field(..., description="Thread ID")
-    status: Literal["completed", "awaiting_approval", "rejected"] = Field(..., description="Updated workflow status")
+    status: Literal["completed", "awaiting_approval", "rejected"] = Field(
+        ..., description="Updated workflow status"
+    )
     plan: dict[str, Any] | None = Field(default=None, description="Updated plan")
-    execution_summary: str | None = Field(default=None, description="Execution summary if completed")
+    execution_summary: str | None = Field(
+        default=None, description="Execution summary if completed"
+    )
     traces: list[dict[str, Any]] = Field(default_factory=list, description="Updated agent traces")
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC), description="Update timestamp")
+    updated_at: datetime = Field(
+        default_factory=lambda: datetime.now(UTC), description="Update timestamp"
+    )
 
 
 class SimTriggerRequest(BaseModel):
@@ -108,7 +147,9 @@ class SimTriggerRequest(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     count: int = Field(default=3, ge=1, le=50, description="Number of events to generate")
-    trigger_workflows: bool = Field(default=False, description="Whether to trigger workflows for disrupted orders")
+    trigger_workflows: bool = Field(
+        default=False, description="Whether to trigger workflows for disrupted orders"
+    )
     use_fake_llm: bool = Field(default=True, description="Use FakeLLM for triggered workflows")
 
 
@@ -119,7 +160,9 @@ class SimTriggerResponse(BaseModel):
 
     events_generated: int = Field(..., description="Number of events generated")
     workflows_triggered: int = Field(..., description="Number of workflows triggered")
-    results: list[dict[str, Any]] = Field(default_factory=list, description="Detailed results for each event")
+    results: list[dict[str, Any]] = Field(
+        default_factory=list, description="Detailed results for each event"
+    )
 
 
 class EventResponse(BaseModel):
@@ -139,7 +182,9 @@ class ErrorResponse(BaseModel):
     error: str = Field(..., description="Error code")
     message: str = Field(..., description="Human-readable error message")
     details: dict[str, Any] | None = Field(default=None, description="Additional error details")
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC), description="Error timestamp")
+    timestamp: datetime = Field(
+        default_factory=lambda: datetime.now(UTC), description="Error timestamp"
+    )
 
 
 __all__ = [

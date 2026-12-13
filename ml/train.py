@@ -96,6 +96,7 @@ MODEL_VERSION: Final[str] = "2.0.0"
 @dataclass(frozen=True)
 class CalibrationPlotParams:
     """Parameters for generating calibration plot."""
+
     calibrated_model: Any
     X_val: np.ndarray
     y_val: np.ndarray
@@ -107,6 +108,7 @@ class CalibrationPlotParams:
 @dataclass(frozen=True)
 class CostCurvePlotParams:
     """Parameters for generating cost curve plot."""
+
     cost_curve_data: dict[str, Any]
     output_path: Path
 
@@ -114,6 +116,7 @@ class CostCurvePlotParams:
 @dataclass(frozen=True)
 class SaveArtifactsParams:
     """Parameters for saving model artifacts."""
+
     preprocessor: ColumnTransformer
     xgboost_model: xgb.Booster
     calibrated_model: Any
@@ -129,6 +132,7 @@ class SaveArtifactsParams:
 @dataclass(frozen=True)
 class LogToMLflowParams:
     """Parameters for logging to MLflow."""
+
     params: dict[str, Any]
     val_calibration_metrics: dict[str, float]
     test_calibration_metrics: dict[str, float]
@@ -213,7 +217,9 @@ def prepare_features(
     train_df: pd.DataFrame,
     val_df: pd.DataFrame,
     test_df: pd.DataFrame,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, ColumnTransformer]:
+) -> tuple[
+    np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, ColumnTransformer
+]:
     """Prepare features and targets for training.
 
     Args:
@@ -393,7 +399,9 @@ def calibrate_probabilities(
     test_brier_uncal = brier_score_loss(y_test, test_proba_uncal)
     test_logloss_uncal = log_loss(y_test, test_proba_uncal)
 
-    log.info("Uncalibrated Validation - Brier: %.4f, LogLoss: %.4f", val_brier_uncal, val_logloss_uncal)
+    log.info(
+        "Uncalibrated Validation - Brier: %.4f, LogLoss: %.4f", val_brier_uncal, val_logloss_uncal
+    )
     log.info("Uncalibrated Test - Brier: %.4f, LogLoss: %.4f", test_brier_uncal, test_logloss_uncal)
 
     # Try isotonic regression first using IsotonicRegression directly
@@ -482,7 +490,9 @@ def generate_calibration_plot(params: CalibrationPlotParams) -> None:
         fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
 
         # Validation calibration curve
-        ax1.plot(val_mean_pred, val_fraction_pos, "o-", label="Validation (calibrated)", color="blue")
+        ax1.plot(
+            val_mean_pred, val_fraction_pos, "o-", label="Validation (calibrated)", color="blue"
+        )
         ax1.plot([0, 1], [0, 1], "k--", label="Perfect calibration", alpha=0.5)
         ax1.set_xlabel("Mean Predicted Probability")
         ax1.set_ylabel("Fraction of Positives")
@@ -669,9 +679,7 @@ def select_optimal_threshold(  # noqa: PLR0913 - explicit cost parameters are pa
         ValueError: If review_capacity_share is outside (0, 1).
     """
     if not 0.0 < review_capacity_share < 1.0:
-        raise ValueError(
-            f"review_capacity_share must be in (0, 1), got {review_capacity_share}"
-        )
+        raise ValueError(f"review_capacity_share must be in (0, 1), got {review_capacity_share}")
 
     resolved_c_miss = compute_c_miss_from_train() if c_miss is None else c_miss
 
@@ -789,7 +797,12 @@ def evaluate_model_at_threshold(  # noqa: N803 - ML convention uses X
     # Share of orders flagged
     metrics[f"{prefix}flag_rate"] = float(np.mean(y_pred))
 
-    log.info("%s Metrics at threshold %.3f: %s", prefix.upper(), threshold, {k: f"{v:.4f}" for k, v in metrics.items()})
+    log.info(
+        "%s Metrics at threshold %.3f: %s",
+        prefix.upper(),
+        threshold,
+        {k: f"{v:.4f}" for k, v in metrics.items()},
+    )
     return metrics
 
 
@@ -856,10 +869,15 @@ def generate_shap_summary(  # noqa: N803 - ML convention uses X_train
         log.info("Saved SHAP summary plot to %s", output_path)
     except ImportError as e:
         if "_cext" in str(e) or "DLL load failed" in str(e):
-            log.warning("SHAP C extension not available (Windows App Control), skipping SHAP summary plot: %s", e)
+            log.warning(
+                "SHAP C extension not available (Windows App Control), skipping SHAP summary plot: %s",
+                e,
+            )
             # Create a placeholder file so MLflow logging doesn't fail
             output_path.parent.mkdir(parents=True, exist_ok=True)
-            output_path.write_text("SHAP summary plot skipped - C extension not available on Windows")
+            output_path.write_text(
+                "SHAP summary plot skipped - C extension not available on Windows"
+            )
         else:
             raise
     except Exception as e:
@@ -952,12 +970,8 @@ def log_to_mlflow(params: LogToMLflowParams) -> None:
             mlflow.log_param("model_version", MODEL_VERSION)
             mlflow.log_param("c_miss", params.cost_curve_data["c_miss"])
             mlflow.log_param("c_false", params.cost_curve_data["c_false"])
-            mlflow.log_param(
-                "cost_based_threshold", params.cost_curve_data["cost_threshold"]
-            )
-            mlflow.log_param(
-                "capacity_threshold", params.cost_curve_data["capacity_threshold"]
-            )
+            mlflow.log_param("cost_based_threshold", params.cost_curve_data["cost_threshold"])
+            mlflow.log_param("capacity_threshold", params.cost_curve_data["capacity_threshold"])
             mlflow.log_param(
                 "review_capacity_share", params.cost_curve_data["review_capacity_share"]
             )
@@ -1004,7 +1018,10 @@ def log_to_mlflow(params: LogToMLflowParams) -> None:
             log.info("Logged to MLflow run: %s", run.info.run_id)
     except (ImportError, Exception) as e:
         if "_row_cy" in str(e) or "_cext" in str(e) or "DLL load failed" in str(e):
-            log.warning("MLflow/SQLAlchemy C extension not available (Windows App Control), skipping MLflow logging: %s", e)
+            log.warning(
+                "MLflow/SQLAlchemy C extension not available (Windows App Control), skipping MLflow logging: %s",
+                e,
+            )
         else:
             log.warning("Failed to log to MLflow: %s", e)
 
@@ -1037,14 +1054,16 @@ def train_pipeline() -> dict[str, Any]:
     )
 
     # Generate calibration plot
-    generate_calibration_plot(CalibrationPlotParams(
-        calibrated_model=calibrated_model,
-        X_val=X_val,
-        y_val=y_val,
-        X_test=X_test,
-        y_test=y_test,
-        output_path=CALIBRATION_PLOT_PATH,
-    ))
+    generate_calibration_plot(
+        CalibrationPlotParams(
+            calibrated_model=calibrated_model,
+            X_val=X_val,
+            y_val=y_val,
+            X_test=X_test,
+            y_test=y_test,
+            output_path=CALIBRATION_PLOT_PATH,
+        )
+    )
 
     # Derive cost assumptions (single source of truth) and report the break-even probability
     derived_c_miss = compute_c_miss_from_train()
@@ -1076,8 +1095,12 @@ def train_pipeline() -> dict[str, Any]:
     )
 
     # Evaluate at optimal threshold
-    val_metrics_at_thresh = evaluate_model_at_threshold(calibrated_model, X_val, y_val, optimal_threshold, "val_")
-    test_metrics_at_thresh = evaluate_model_at_threshold(calibrated_model, X_test, y_test, optimal_threshold, "test_")
+    val_metrics_at_thresh = evaluate_model_at_threshold(
+        calibrated_model, X_val, y_val, optimal_threshold, "val_"
+    )
+    test_metrics_at_thresh = evaluate_model_at_threshold(
+        calibrated_model, X_test, y_test, optimal_threshold, "test_"
+    )
 
     # Train IsolationForest
     iso_forest = train_isolation_forest(X_train)
@@ -1089,18 +1112,20 @@ def train_pipeline() -> dict[str, Any]:
     generate_shap_summary(xgboost_model, X_train, feature_names, SHAP_SUMMARY_PATH)
 
     # Save artifacts
-    save_artifacts(SaveArtifactsParams(
-        preprocessor=preprocessor,
-        xgboost_model=xgboost_model,
-        calibrated_model=calibrated_model,
-        iso_forest=iso_forest,
-        optimal_threshold=optimal_threshold,
-        val_calibration_metrics=val_calibration_metrics,
-        test_calibration_metrics=test_calibration_metrics,
-        val_metrics_at_thresh=val_metrics_at_thresh,
-        test_metrics_at_thresh=test_metrics_at_thresh,
-        cost_curve_data=cost_curve_data,
-    ))
+    save_artifacts(
+        SaveArtifactsParams(
+            preprocessor=preprocessor,
+            xgboost_model=xgboost_model,
+            calibrated_model=calibrated_model,
+            iso_forest=iso_forest,
+            optimal_threshold=optimal_threshold,
+            val_calibration_metrics=val_calibration_metrics,
+            test_calibration_metrics=test_calibration_metrics,
+            val_metrics_at_thresh=val_metrics_at_thresh,
+            test_metrics_at_thresh=test_metrics_at_thresh,
+            cost_curve_data=cost_curve_data,
+        )
+    )
 
     # Prepare params for MLflow
     params = {
@@ -1123,19 +1148,21 @@ def train_pipeline() -> dict[str, Any]:
     }
 
     # Log to MLflow
-    log_to_mlflow(LogToMLflowParams(
-        params=params,
-        val_calibration_metrics=val_calibration_metrics,
-        test_calibration_metrics=test_calibration_metrics,
-        val_metrics_at_thresh=val_metrics_at_thresh,
-        test_metrics_at_thresh=test_metrics_at_thresh,
-        cost_curve_data=cost_curve_data,
-        preprocessor=preprocessor,
-        xgboost_model=xgboost_model,
-        calibrated_model=calibrated_model,
-        iso_forest=iso_forest,
-        feature_names=feature_names,
-    ))
+    log_to_mlflow(
+        LogToMLflowParams(
+            params=params,
+            val_calibration_metrics=val_calibration_metrics,
+            test_calibration_metrics=test_calibration_metrics,
+            val_metrics_at_thresh=val_metrics_at_thresh,
+            test_metrics_at_thresh=test_metrics_at_thresh,
+            cost_curve_data=cost_curve_data,
+            preprocessor=preprocessor,
+            xgboost_model=xgboost_model,
+            calibrated_model=calibrated_model,
+            iso_forest=iso_forest,
+            feature_names=feature_names,
+        )
+    )
 
     log.info("Training pipeline completed successfully")
     return {
@@ -1173,4 +1200,3 @@ if __name__ == "__main__":
     except Exception:
         log.exception("Training pipeline failed")
         sys.exit(1)
-

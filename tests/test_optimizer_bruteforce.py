@@ -60,7 +60,9 @@ def _make_option(
 # --- Helper functions for _brute_force_solve ---
 
 
-def _generate_order_choices(problems: list[OrderMitigationProblem], constraints: OptimizationConstraints) -> list[list[int]]:
+def _generate_order_choices(
+    problems: list[OrderMitigationProblem], constraints: OptimizationConstraints
+) -> list[list[int]]:
     """Generate possible choices for each order (option indices or -1 for no action)."""
     order_choices = []
     for problem in problems:
@@ -114,7 +116,9 @@ def _check_constraints(
     return not total_delay_reduction < constraints.min_delay_reduction_days - 1e-09
 
 
-def _build_infeasible_result(problems: list[OrderMitigationProblem]) -> tuple[dict[str, MitigationOption], list[str], float, float, float]:
+def _build_infeasible_result(
+    problems: list[OrderMitigationProblem],
+) -> tuple[dict[str, MitigationOption], list[str], float, float, float]:
     """Build result for infeasible problem."""
     total_penalty = sum(
         p.late_probability * p.base_delay_days * p.sla_penalty_per_day_usd for p in problems
@@ -165,10 +169,14 @@ def _brute_force_solve(
                 # Check supplier capacity
                 supplier_id = _extract_supplier_id(option)
                 if supplier_id and supplier_id in constraints.supplier_capacities:
-                    supplier_usage[supplier_id] = supplier_usage.get(supplier_id, 0) + problem.quantity
+                    supplier_usage[supplier_id] = (
+                        supplier_usage.get(supplier_id, 0) + problem.quantity
+                    )
 
         # Check constraints
-        if not _check_constraints(total_mitigation_cost, total_delay_reduction, supplier_usage, constraints):
+        if not _check_constraints(
+            total_mitigation_cost, total_delay_reduction, supplier_usage, constraints
+        ):
             continue
 
         objective = total_mitigation_cost + total_expected_penalty
@@ -191,9 +199,7 @@ def _brute_force_solve(
         problem = problems[order_idx]
         if choice == -1:
             penalty = (
-                problem.late_probability
-                * problem.base_delay_days
-                * problem.sla_penalty_per_day_usd
+                problem.late_probability * problem.base_delay_days * problem.sla_penalty_per_day_usd
             )
             total_expected_penalty += penalty
             unmitigated_order_ids.append(problem.order_id)
@@ -201,12 +207,10 @@ def _brute_force_solve(
             option = problem.candidate_options[choice]
             selected_options[problem.order_id] = option
             total_mitigation_cost += option.estimated_cost_usd
-            residual_delay = max(0.0, problem.base_delay_days - option.estimated_delay_reduction_days)
-            penalty = (
-                problem.late_probability
-                * residual_delay
-                * problem.sla_penalty_per_day_usd
+            residual_delay = max(
+                0.0, problem.base_delay_days - option.estimated_delay_reduction_days
             )
+            penalty = problem.late_probability * residual_delay * problem.sla_penalty_per_day_usd
             total_expected_penalty += penalty
             total_delay_reduction += option.estimated_delay_reduction_days
 
@@ -238,8 +242,14 @@ def _generate_random_problem(rng: random.Random, used_ids: set[str]) -> OrderMit
         action_type = rng.choice(action_types)
         cost = rng.uniform(100.0, 10000.0)
         delay_reduction = rng.uniform(0.5, min(8.0, base_delay_days))
-        supplier_id = f"SUPP-{rng.randint(1, 5):03d}" if action_type == MitigationActionType.ALTERNATE_SUPPLIER else None
-        candidate_options.append(_make_option(action_type, cost, delay_reduction, supplier_id=supplier_id))
+        supplier_id = (
+            f"SUPP-{rng.randint(1, 5):03d}"
+            if action_type == MitigationActionType.ALTERNATE_SUPPLIER
+            else None
+        )
+        candidate_options.append(
+            _make_option(action_type, cost, delay_reduction, supplier_id=supplier_id)
+        )
 
     return OrderMitigationProblem(
         order_id=order_id,
@@ -251,7 +261,9 @@ def _generate_random_problem(rng: random.Random, used_ids: set[str]) -> OrderMit
     )
 
 
-def _generate_random_constraints(rng: random.Random, problems: list[OrderMitigationProblem]) -> OptimizationConstraints:
+def _generate_random_constraints(
+    rng: random.Random, problems: list[OrderMitigationProblem]
+) -> OptimizationConstraints:
     """Generate random constraints."""
     # Budget: sometimes tight, sometimes generous
     budget = rng.uniform(500.0, 50000.0)
@@ -299,7 +311,9 @@ def test_brute_force_vs_cp_sat_random_instances():
         cp_result = solve_mitigation_plan(problems, constraints)
 
         # Solve with brute-force
-        bf_selected, bf_unmitigated, bf_cost, bf_penalty, bf_delay = _brute_force_solve(problems, constraints)
+        bf_selected, bf_unmitigated, bf_cost, bf_penalty, bf_delay = _brute_force_solve(
+            problems, constraints
+        )
 
         # Compare objectives
         cp_objective = cp_result.total_objective_usd
@@ -351,7 +365,9 @@ def test_brute_force_vs_cp_sat_known_cases():
     )
 
     cp_result = solve_mitigation_plan([problem], constraints)
-    bf_selected, bf_unmitigated, bf_cost, bf_penalty, bf_delay = _brute_force_solve([problem], constraints)
+    bf_selected, bf_unmitigated, bf_cost, bf_penalty, bf_delay = _brute_force_solve(
+        [problem], constraints
+    )
 
     cp_objective = cp_result.total_objective_usd
     bf_objective = bf_cost + bf_penalty
@@ -368,8 +384,8 @@ def test_brute_force_vs_cp_sat_known_cases():
     )
 
     cp_result_tight = solve_mitigation_plan([problem], constraints_tight)
-    bf_selected_tight, bf_unmitigated_tight, bf_cost_tight, bf_penalty_tight, bf_delay_tight = _brute_force_solve(
-        [problem], constraints_tight
+    bf_selected_tight, bf_unmitigated_tight, bf_cost_tight, bf_penalty_tight, bf_delay_tight = (
+        _brute_force_solve([problem], constraints_tight)
     )
 
     assert cp_result_tight.status in ("OPTIMAL", "FEASIBLE")
@@ -402,4 +418,5 @@ def test_scaling_constants_documented():
 
 if __name__ == "__main__":
     import pytest
+
     pytest.main([__file__, "-v"])

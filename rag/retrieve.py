@@ -157,10 +157,15 @@ def vector_search(
     # Build where clause for region filtering
     where_clause: dict[str, Any] | None = None
     if region:
-        where_clause = cast(dict[str, Any], {"$or": [
-            {"affected_regions": {"$contains": region}},
-            {"affected_countries": {"$contains": region}},
-        ]})
+        where_clause = cast(
+            dict[str, Any],
+            {
+                "$or": [
+                    {"affected_regions": {"$contains": region}},
+                    {"affected_countries": {"$contains": region}},
+                ]
+            },
+        )
 
     results = collection.query(
         query_embeddings=[query_embedding.tolist()],
@@ -209,7 +214,7 @@ def bm25_search(
     scores = bm25.get_scores(query_tokens)
 
     # Get top-k indices
-    top_indices = np.argsort(scores)[::-1][:k * 2]  # Get more for region filtering
+    top_indices = np.argsort(scores)[::-1][: k * 2]  # Get more for region filtering
 
     results = []
     for idx in top_indices:
@@ -221,7 +226,10 @@ def bm25_search(
             region_lower = region.lower()
             affected_regions_lower = [r.lower() for r in event.affected_regions]
             affected_countries_lower = [c.lower() for c in event.affected_countries]
-            if region_lower not in affected_regions_lower and region_lower not in affected_countries_lower:
+            if (
+                region_lower not in affected_regions_lower
+                and region_lower not in affected_countries_lower
+            ):
                 continue
 
         results.append((str(event.event_id), score, event))
@@ -269,8 +277,12 @@ def reciprocal_rank_fusion(
     # Sort by RRF score descending
     rrf_scores.sort(key=lambda x: x[1], reverse=True)
 
-    log.debug("RRF fusion combined %d vector + %d BM25 = %d unique results",
-              len(vector_results), len(bm25_results), len(rrf_scores))
+    log.debug(
+        "RRF fusion combined %d vector + %d BM25 = %d unique results",
+        len(vector_results),
+        len(bm25_results),
+        len(rrf_scores),
+    )
     return rrf_scores
 
 
@@ -420,7 +432,7 @@ def search_news(  # noqa: PLR0913, PLR0917
     rrf_results = reciprocal_rank_fusion(vector_results, bm25_results)
 
     # Take top candidates for reranking (e.g., top 20)
-    rerank_candidates = [doc_id for doc_id, _ in rrf_results[:min(20, len(rrf_results))]]
+    rerank_candidates = [doc_id for doc_id, _ in rrf_results[: min(20, len(rrf_results))]]
 
     # Cross-encoder reranking
     reranked = rerank_results(query, rerank_candidates, events, reranker, top_k=k)
@@ -464,5 +476,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     import sys
-    sys.exit(main())
 
+    sys.exit(main())

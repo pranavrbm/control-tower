@@ -285,9 +285,7 @@ def compute_c_miss_from_train(
     if not math.isfinite(avg_order_value):
         raise CostAssumptionError("Average order value in the TRAIN split is not finite")
 
-    avg_expected_delay = compute_average_expected_delay_days(
-        train_data_path, delay_stats_path
-    )
+    avg_expected_delay = compute_average_expected_delay_days(train_data_path, delay_stats_path)
 
     c_miss = compute_c_miss(avg_order_value, avg_expected_delay, sla_penalty_rate_per_day)
 
@@ -493,6 +491,8 @@ if __name__ == "__main__":
     derived_c_miss = compute_c_miss_from_train()
     break_even = compute_cost_based_threshold(derived_c_miss, C_FALSE_DEFAULT)
 
-    print(f"c_miss  = ${derived_c_miss:,.2f} (SLA penalty/day x avg expected delay x avg TRAIN sales)")
+    print(
+        f"c_miss  = ${derived_c_miss:,.2f} (SLA penalty/day x avg expected delay x avg TRAIN sales)"
+    )
     print(f"c_false = ${C_FALSE_DEFAULT:,.2f} (illustrative assumption, no source)")
     print(f"break-even probability = c_false / (c_false + c_miss) = {break_even:.4f}")

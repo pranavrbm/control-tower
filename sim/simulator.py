@@ -304,7 +304,9 @@ def _generate_disruption_event(
     )
 
 
-def generate_events(count: int = 5, seed: int = 42, force_synthetic: bool = False) -> list[ControlTowerEvent]:
+def generate_events(
+    count: int = 5, seed: int = 42, force_synthetic: bool = False
+) -> list[ControlTowerEvent]:
     """Generate a list of disruption events.
 
     Args:
@@ -316,7 +318,12 @@ def generate_events(count: int = 5, seed: int = 42, force_synthetic: bool = Fals
         List of ControlTowerEvent objects.
     """
     orders = _get_orders(force_synthetic=force_synthetic, seed=seed)
-    scenarios: list[DisruptionScenario] = ["port_congestion", "supplier_outage", "carrier_delay", "customs_hold"]
+    scenarios: list[DisruptionScenario] = [
+        "port_congestion",
+        "supplier_outage",
+        "carrier_delay",
+        "customs_hold",
+    ]
 
     rng = random.Random(seed)
     events = []
@@ -335,7 +342,9 @@ def generate_events(count: int = 5, seed: int = 42, force_synthetic: bool = Fals
 class OrderDisruptionSimulator:
     """Simulator for generating and publishing disruption events."""
 
-    def __init__(self, bus: InMemoryEventBus | None = None, seed: int = 42, force_synthetic: bool = False) -> None:
+    def __init__(
+        self, bus: InMemoryEventBus | None = None, seed: int = 42, force_synthetic: bool = False
+    ) -> None:
         """Initialize the simulator.
 
         Args:
@@ -406,7 +415,9 @@ class OrderDisruptionSimulator:
                     )
 
                     # Check if workflow paused at interrupt
-                    status = "awaiting_approval" if "__interrupt__" in workflow_result else "completed"
+                    status = (
+                        "awaiting_approval" if "__interrupt__" in workflow_result else "completed"
+                    )
 
                     # Publish workflow event
                     workflow_event = ControlTowerEvent(
@@ -416,7 +427,9 @@ class OrderDisruptionSimulator:
                         payload={
                             "thread_id": thread_id,
                             "status": status,
-                            "risk_probability": workflow_result.get("risk_result", {}).get("probability", 0.0)
+                            "risk_probability": workflow_result.get("risk_result", {}).get(
+                                "probability", 0.0
+                            )
                             if workflow_result.get("risk_result")
                             else 0.0,
                         },
@@ -441,6 +454,7 @@ class OrderDisruptionSimulator:
 @dataclass(frozen=True)
 class RunSimulationParams:
     """Parameters for run_simulation convenience function."""
+
     count: int = 5
     trigger_workflows: bool = False
     use_fake_llm: bool = True
@@ -534,7 +548,9 @@ def main() -> int:
             print(f"      Order Value: ${payload['order_value_usd']:,.2f}")
 
             if result["workflow_triggered"]:
-                print(f"      Workflow: TRIGGERED (thread_id={result['thread_id']}, status={result['workflow_status']})")
+                print(
+                    f"      Workflow: TRIGGERED (thread_id={result['thread_id']}, status={result['workflow_status']})"
+                )
             print()
 
         print("Simulation completed successfully!")

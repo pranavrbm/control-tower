@@ -49,6 +49,7 @@ mcp = MCPServer(
 # Tool 1: get_order_details
 # ============================================================================
 
+
 @mcp.tool()
 def get_order_details(order_id: int | str) -> dict[str, Any]:
     """Retrieve order attributes from processed order records.
@@ -97,15 +98,17 @@ def get_order_details(order_id: int | str) -> dict[str, Any]:
                 if 0 <= idx < len(df_raw):
                     row = df_raw.iloc[idx]
                     # Map raw columns to standard names
-                    order_row = pd.Series({
-                        "order_region": row.get("Order Region", "Unknown"),
-                        "order_country": row.get("Order Country", "Unknown"),
-                        "category": row.get("Category Name", "Unknown"),
-                        "shipping_mode": row.get("Shipping Mode", "Unknown"),
-                        "scheduled_shipping_days": row.get("Days for shipment (scheduled)", 0),
-                        "quantity": row.get("Order Item Quantity", 0),
-                        "sales": row.get("Sales", 0.0),
-                    })
+                    order_row = pd.Series(
+                        {
+                            "order_region": row.get("Order Region", "Unknown"),
+                            "order_country": row.get("Order Country", "Unknown"),
+                            "category": row.get("Category Name", "Unknown"),
+                            "shipping_mode": row.get("Shipping Mode", "Unknown"),
+                            "scheduled_shipping_days": row.get("Days for shipment (scheduled)", 0),
+                            "quantity": row.get("Order Item Quantity", 0),
+                            "sales": row.get("Sales", 0.0),
+                        }
+                    )
                     source_file = str(raw_path)
             except (ValueError, IndexError):
                 pass
@@ -118,8 +121,14 @@ def get_order_details(order_id: int | str) -> dict[str, Any]:
         "region": str(order_row.get("order_region", order_row.get("Order Region", "Unknown"))),
         "country": str(order_row.get("order_country", order_row.get("Order Country", "Unknown"))),
         "category": str(order_row.get("category", order_row.get("Category Name", "Unknown"))),
-        "shipping_mode": str(order_row.get("shipping_mode", order_row.get("Shipping Mode", "Unknown"))),
-        "scheduled_shipping_days": int(order_row.get("scheduled_shipping_days", order_row.get("Days for shipment (scheduled)", 0))),
+        "shipping_mode": str(
+            order_row.get("shipping_mode", order_row.get("Shipping Mode", "Unknown"))
+        ),
+        "scheduled_shipping_days": int(
+            order_row.get(
+                "scheduled_shipping_days", order_row.get("Days for shipment (scheduled)", 0)
+            )
+        ),
         "quantity": int(order_row.get("quantity", order_row.get("Order Item Quantity", 0))),
         "sales": float(order_row.get("sales", order_row.get("Sales", 0.0))),
         "source_file": source_file,
@@ -133,6 +142,7 @@ def get_order_details(order_id: int | str) -> dict[str, Any]:
 # ============================================================================
 # Tool 2: get_order_risk
 # ============================================================================
+
 
 @mcp.tool()
 def get_order_risk(order_id: int | str) -> dict[str, Any]:
@@ -164,8 +174,11 @@ def get_order_risk(order_id: int | str) -> dict[str, Any]:
 # Tool 3: search_disruption_news
 # ============================================================================
 
+
 @mcp.tool()
-def search_disruption_news(query: str, region: str | None = None, k: int = 5) -> list[dict[str, Any]]:
+def search_disruption_news(
+    query: str, region: str | None = None, k: int = 5
+) -> list[dict[str, Any]]:
     """Search supply chain disruption news using hybrid RAG (vector + BM25 + reranker).
 
     Args:
@@ -204,8 +217,11 @@ def search_disruption_news(query: str, region: str | None = None, k: int = 5) ->
 # Tool 4: get_alternate_suppliers
 # ============================================================================
 
+
 @mcp.tool()
-def get_alternate_suppliers(region: str, category: str | None = None, limit: int = 5) -> list[dict[str, Any]]:
+def get_alternate_suppliers(
+    region: str, category: str | None = None, limit: int = 5
+) -> list[dict[str, Any]]:
     """Query alternate suppliers from the supplier reliability table.
 
     Suppliers are ranked by a composite score considering:
@@ -222,7 +238,9 @@ def get_alternate_suppliers(region: str, category: str | None = None, limit: int
     Returns:
         List of supplier dictionaries ranked by composite reliability score.
     """
-    log.info("Getting alternate suppliers: region=%s, category=%s, limit=%d", region, category, limit)
+    log.info(
+        "Getting alternate suppliers: region=%s, category=%s, limit=%d", region, category, limit
+    )
 
     # Ensure supplier table exists
     build_supplier_table()
@@ -263,7 +281,12 @@ def estimate_mitigation_cost(
     Raises:
         ValueError: If action_type is invalid or required parameters missing.
     """
-    log.info("Estimating mitigation cost: order_id=%s, action_type=%s, supplier_id=%s", order_id, action_type, supplier_id)
+    log.info(
+        "Estimating mitigation cost: order_id=%s, action_type=%s, supplier_id=%s",
+        order_id,
+        action_type,
+        supplier_id,
+    )
 
     # Get order details for context
     order_details = get_order_details(order_id)
@@ -319,6 +342,7 @@ def estimate_mitigation_cost(
 # CLI Entrypoint
 # ============================================================================
 
+
 def list_tools() -> None:
     """List all registered MCP tools."""
 
@@ -373,4 +397,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     import sys
+
     sys.exit(main())

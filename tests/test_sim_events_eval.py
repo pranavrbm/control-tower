@@ -28,6 +28,7 @@ from sim.simulator import (
 # InMemoryEventBus Tests
 # ============================================================================
 
+
 class TestInMemoryEventBus:
     """Tests for the InMemoryEventBus."""
 
@@ -186,6 +187,7 @@ class TestInMemoryEventBus:
 # OrderDisruptionSimulator Tests
 # ============================================================================
 
+
 class TestOrderDisruptionSimulator:
     """Tests for the Disruption Simulator."""
 
@@ -254,7 +256,12 @@ class TestOrderDisruptionSimulator:
             assert event.event_type == "order.disrupted"
             assert event.order_id.startswith("ORD-")
             assert "scenario" in event.payload
-            assert event.payload["scenario"] in ["port_congestion", "supplier_outage", "carrier_delay", "customs_hold"]
+            assert event.payload["scenario"] in [
+                "port_congestion",
+                "supplier_outage",
+                "carrier_delay",
+                "customs_hold",
+            ]
 
     def test_simulator_generate_events(self) -> None:
         """Test simulator generate_events method."""
@@ -332,6 +339,7 @@ class TestOrderDisruptionSimulator:
 # Dashboard KPI Tests
 # ============================================================================
 
+
 class TestDashboardKPIs:
     """Tests for dashboard KPI computation."""
 
@@ -378,6 +386,7 @@ class TestDashboardKPIs:
 # ============================================================================
 # Evaluation Suite Tests
 # ============================================================================
+
 
 class TestEvaluationSuite:
     """Tests for the offline evaluation benchmark."""

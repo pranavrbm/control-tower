@@ -168,13 +168,14 @@ def compute_delay_days(df: pd.DataFrame) -> pd.DataFrame:
     if RAW_ACTUAL_SHIPPING_DAYS_COL not in df.columns:
         raise ValueError(f"Required column '{RAW_ACTUAL_SHIPPING_DAYS_COL}' not found in raw data")
     if RAW_SCHEDULED_SHIPPING_DAYS_COL not in df.columns:
-        raise ValueError(f"Required column '{RAW_SCHEDULED_SHIPPING_DAYS_COL}' not found in raw data")
+        raise ValueError(
+            f"Required column '{RAW_SCHEDULED_SHIPPING_DAYS_COL}' not found in raw data"
+        )
 
     # Compute delay days: actual - scheduled
-    df[DELAY_DAYS_COL] = (
-        pd.to_numeric(df[RAW_ACTUAL_SHIPPING_DAYS_COL], errors="coerce")
-        - pd.to_numeric(df[RAW_SCHEDULED_SHIPPING_DAYS_COL], errors="coerce")
-    )
+    df[DELAY_DAYS_COL] = pd.to_numeric(
+        df[RAW_ACTUAL_SHIPPING_DAYS_COL], errors="coerce"
+    ) - pd.to_numeric(df[RAW_SCHEDULED_SHIPPING_DAYS_COL], errors="coerce")
 
     # Log statistics
     valid_delays = df[DELAY_DAYS_COL].dropna()

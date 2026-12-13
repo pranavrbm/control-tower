@@ -144,7 +144,9 @@ async def health() -> HealthResponse:
     Returns service status, active workflow count, pending approvals, and Langfuse status.
     """
     workflows = _get_workflows()
-    active_workflows = sum(1 for w in workflows.values() if w.get("status") in ("awaiting_approval", "executing"))
+    active_workflows = sum(
+        1 for w in workflows.values() if w.get("status") in ("awaiting_approval", "executing")
+    )
     pending_approvals = sum(1 for w in workflows.values() if w.get("status") == "awaiting_approval")
 
     langfuse_enabled = bool(settings.langfuse_public_key and settings.langfuse_secret_key)
@@ -172,7 +174,9 @@ async def run_workflow_endpoint(request: WorkflowRunRequest) -> WorkflowRunRespo
     created_at = datetime.now(UTC)
 
     # Load optimal threshold if not provided
-    risk_threshold = request.risk_threshold if request.risk_threshold is not None else get_risk_threshold()
+    risk_threshold = (
+        request.risk_threshold if request.risk_threshold is not None else get_risk_threshold()
+    )
 
     # Publish workflow.started event
     started_event = ControlTowerEvent(
@@ -214,7 +218,9 @@ async def run_workflow_endpoint(request: WorkflowRunRequest) -> WorkflowRunRespo
 
     # Determine workflow status
     is_interrupted = "__interrupt__" in result
-    status: Literal["completed", "awaiting_approval", "rejected"] = "awaiting_approval" if is_interrupted else "completed"
+    status: Literal["completed", "awaiting_approval", "rejected"] = (
+        "awaiting_approval" if is_interrupted else "completed"
+    )
 
     # Extract interrupt payload if present
     interrupt_payload = None
@@ -246,7 +252,9 @@ async def run_workflow_endpoint(request: WorkflowRunRequest) -> WorkflowRunRespo
         payload={
             "thread_id": thread_id,
             "status": status,
-            "risk_probability": (_serialize_risk_result(result.get("risk_result")) or {}).get("probability", 0.0)
+            "risk_probability": (_serialize_risk_result(result.get("risk_result")) or {}).get(
+                "probability", 0.0
+            )
             if _serialize_risk_result(result.get("risk_result"))
             else 0.0,
         },
@@ -268,7 +276,9 @@ async def run_workflow_endpoint(request: WorkflowRunRequest) -> WorkflowRunRespo
 
 
 @app.get("/workflows", response_model=list[WorkflowSummary])
-async def list_workflows(status: str | None = Query(default=None, description="Filter by status")) -> list[WorkflowSummary]:
+async def list_workflows(
+    status: str | None = Query(default=None, description="Filter by status"),
+) -> list[WorkflowSummary]:
     """List all workflows, optionally filtered by status."""
     workflows = _get_workflows()
     summaries = []
@@ -343,7 +353,10 @@ async def approve_workflow(thread_id: str, request: ApprovalRequest) -> Approval
     wf = workflows[thread_id]
 
     if wf["status"] != "awaiting_approval":
-        raise HTTPException(status_code=400, detail=f"Workflow {thread_id} is not awaiting approval (status: {wf['status']})")
+        raise HTTPException(
+            status_code=400,
+            detail=f"Workflow {thread_id} is not awaiting approval (status: {wf['status']})",
+        )
 
     plan = wf.get("plan")
     if not plan:
@@ -380,7 +393,9 @@ async def approve_workflow(thread_id: str, request: ApprovalRequest) -> Approval
     else:
         plan_result = result.get("plan")
         if plan_result:
-            plan_status = plan_result.status if hasattr(plan_result, "status") else plan_result.get("status")
+            plan_status = (
+                plan_result.status if hasattr(plan_result, "status") else plan_result.get("status")
+            )
             new_status = "rejected" if plan_status == "rejected" else "completed"
         else:
             new_status = "completed"

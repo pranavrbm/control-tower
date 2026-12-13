@@ -94,7 +94,10 @@ def trace_workflow(name: str, **metadata: Any) -> Any | None:
 # Graph Construction
 # ============================================================================
 
-def build_control_tower_graph(checkpointer: Any | None = None) -> CompiledStateGraph[Any, Any, Any, Any]:
+
+def build_control_tower_graph(
+    checkpointer: Any | None = None,
+) -> CompiledStateGraph[Any, Any, Any, Any]:
     """Build the Control Tower LangGraph workflow.
 
     Args:
@@ -225,6 +228,7 @@ def get_default_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
 # Helper Functions for Running/Resuming Workflow
 # ============================================================================
 
+
 async def run_workflow(  # noqa: PLR0913, PLR0917
     order_id: int | str,
     thread_id: str,
@@ -332,6 +336,7 @@ async def resume_workflow(
 # CLI Demo Entrypoint
 # ============================================================================
 
+
 async def _run_demo() -> None:  # noqa: PLR0915
     """Run a high-risk order end-to-end with FakeLLM for demonstration."""
     print("=" * 70)
@@ -375,12 +380,20 @@ async def _run_demo() -> None:  # noqa: PLR0915
         print(f"  Order(s): {plan_data.get('order_ids', 'N/A')}")
         print(f"  Risk Score: {plan_data.get('risk_score', 0):.2%}")
         print(f"  Total Est. Cost: ${plan_data.get('total_estimated_cost_usd', 0):,.2f}")
-        print(f"  Total Est. Delay Reduction: {plan_data.get('total_estimated_delay_reduction_days', 0):.1f} days")
-        print(f"  Root Cause: {interrupt_data.get('plan', {}).get('root_cause_summary', 'N/A')[:200]}...")
+        print(
+            f"  Total Est. Delay Reduction: {plan_data.get('total_estimated_delay_reduction_days', 0):.1f} days"
+        )
+        print(
+            f"  Root Cause: {interrupt_data.get('plan', {}).get('root_cause_summary', 'N/A')[:200]}..."
+        )
         print()
         print("  Options:")
         for i, opt in enumerate(plan_data.get("options", [])):
-            rec = " ★ RECOMMENDED" if opt.get("action_type") == plan_data.get("recommended_option_id") else ""
+            rec = (
+                " ★ RECOMMENDED"
+                if opt.get("action_type") == plan_data.get("recommended_option_id")
+                else ""
+            )
             print(
                 f"    [{i}] {opt['action_type']}: {opt['description']}"
                 f" (${opt['estimated_cost_usd']:,.0f}, {opt['estimated_delay_reduction_days']:.1f}d reduction, conf={opt['confidence']:.0%}){rec}"
@@ -488,6 +501,7 @@ def main() -> int:
 
 if __name__ == "__main__":
     import sys
+
     sys.exit(main())
 
 

@@ -486,9 +486,7 @@ class TestCompleteJson:
         """Test complete_json passes system prompt."""
         mock_client = MagicMock()
         mock_client.get_provider_name.return_value = "gemini"
-        mock_client.complete.return_value = (
-            '{"order_id": "ORD-001", "probability": 0.5, "anomaly_score": -0.1, "top_3_shap_reasons": ["reason"]}'
-        )
+        mock_client.complete.return_value = '{"order_id": "ORD-001", "probability": 0.5, "anomaly_score": -0.1, "top_3_shap_reasons": ["reason"]}'
         mock_get_client.return_value = mock_client
         # Cache miss
         mock_cache.get.return_value = None
@@ -593,7 +591,9 @@ class TestCompleteJson:
         """Test complete_json doesn't retry on provider errors."""
         mock_client = MagicMock()
         mock_client.get_provider_name.return_value = "gemini"
-        mock_client.complete.side_effect = LLMProviderError("API Error", status_code=500, provider="gemini")
+        mock_client.complete.side_effect = LLMProviderError(
+            "API Error", status_code=500, provider="gemini"
+        )
         mock_get_client.return_value = mock_client
         # Cache miss
         mock_cache.get.return_value = None

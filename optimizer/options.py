@@ -89,9 +89,7 @@ def _compute_alternate_supplier_delay_reduction(
     return base_delay_days * relative_improvement
 
 
-def _compute_alternate_supplier_cost(
-    order_value_usd: float, unit_cost_multiplier: float
-) -> float:
+def _compute_alternate_supplier_cost(order_value_usd: float, unit_cost_multiplier: float) -> float:
     """Compute cost for alternate supplier.
 
     Formula: cost = fixed_fee + max(0, unit_cost_multiplier - 1) * order_value_usd
@@ -179,7 +177,9 @@ def build_mitigation_options(
             supplier_country = str(supplier_row["country"])
         else:
             # Use best available supplier from SCMS pool (highest on_time_rate)
-            scms_suppliers = suppliers_df[suppliers_df["supplier_id"].str.startswith("SUP-SCMS", na=False)]
+            scms_suppliers = suppliers_df[
+                suppliers_df["supplier_id"].str.startswith("SUP-SCMS", na=False)
+            ]
             if scms_suppliers.empty:
                 # Fallback to any supplier
                 scms_suppliers = suppliers_df
@@ -197,9 +197,7 @@ def build_mitigation_options(
     )
 
     # Compute cost using unit_cost_multiplier
-    alt_supplier_cost = _compute_alternate_supplier_cost(
-        ctx.order_value_usd, unit_cost_multiplier
-    )
+    alt_supplier_cost = _compute_alternate_supplier_cost(ctx.order_value_usd, unit_cost_multiplier)
 
     options.append(
         MitigationOption(
@@ -218,7 +216,9 @@ def build_mitigation_options(
     )
 
     # 3. Alternate Route
-    alt_route_cost = ALTERNATE_ROUTE_FIXED_FEE_USD + ALTERNATE_ROUTE_VARIABLE_RATE * ctx.order_value_usd
+    alt_route_cost = (
+        ALTERNATE_ROUTE_FIXED_FEE_USD + ALTERNATE_ROUTE_VARIABLE_RATE * ctx.order_value_usd
+    )
     options.append(
         MitigationOption(
             action_type=MitigationActionType.ALTERNATE_ROUTE,
@@ -234,7 +234,10 @@ def build_mitigation_options(
 
     # 4. Inventory Reallocation (only if we have quantity info suggesting stock might exist)
     # This is a generic option - actual availability would be checked separately
-    inventory_cost = INVENTORY_REALLOCATION_FIXED_FEE_USD + INVENTORY_REALLOCATION_VARIABLE_RATE * ctx.order_value_usd
+    inventory_cost = (
+        INVENTORY_REALLOCATION_FIXED_FEE_USD
+        + INVENTORY_REALLOCATION_VARIABLE_RATE * ctx.order_value_usd
+    )
     options.append(
         MitigationOption(
             action_type=MitigationActionType.INVENTORY_REALLOCATION,
@@ -256,7 +259,15 @@ def build_mitigation_options(
 
 def _get_expedite_details(ctx: OrderContext) -> dict[str, Any]:
     """Get details for expedite shipping action."""
-    mode_hierarchy = ["Standard", "Express", "Overnight", "Standard Class", "Express Class", "First Class", "Second Class"]
+    mode_hierarchy = [
+        "Standard",
+        "Express",
+        "Overnight",
+        "Standard Class",
+        "Express Class",
+        "First Class",
+        "Second Class",
+    ]
     try:
         current_idx = mode_hierarchy.index(ctx.shipping_mode)
         target_idx = min(current_idx + 1, len(mode_hierarchy) - 1)
@@ -300,7 +311,9 @@ def _get_alternate_supplier_details(
                 "capacity_score": float(supplier_row["capacity_score"]),
             }
         else:
-            scms_suppliers = suppliers_df[suppliers_df["supplier_id"].str.startswith("SUP-SCMS", na=False)]
+            scms_suppliers = suppliers_df[
+                suppliers_df["supplier_id"].str.startswith("SUP-SCMS", na=False)
+            ]
             if scms_suppliers.empty:
                 scms_suppliers = suppliers_df
             supplier_row = scms_suppliers.loc[scms_suppliers["on_time_rate"].idxmax()]
@@ -393,7 +406,9 @@ def estimate_mitigation_cost(
     Returns:
         Dict with keys: cost_delta_usd, expected_delay_reduction_days, confidence, details.
     """
-    options = build_mitigation_options(ctx, supplier_id=supplier_id, supplier_lookup_fn=supplier_lookup_fn)
+    options = build_mitigation_options(
+        ctx, supplier_id=supplier_id, supplier_lookup_fn=supplier_lookup_fn
+    )
     option = next((o for o in options if o.action_type == action_type), None)
     if option is None:
         raise ValueError(f"Action type {action_type} not found in generated options")
@@ -401,7 +416,9 @@ def estimate_mitigation_cost(
     base_delay_days = get_expected_delay_days_if_late(ctx.shipping_mode, _DELAY_STATS)
 
     # Build details dict matching MCP tool expectations (backward compatible)
-    details = _build_mitigation_details(ctx, action_type, supplier_id, supplier_lookup_fn, base_delay_days)
+    details = _build_mitigation_details(
+        ctx, action_type, supplier_id, supplier_lookup_fn, base_delay_days
+    )
 
     return {
         "cost_delta_usd": option.estimated_cost_usd,

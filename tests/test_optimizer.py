@@ -153,11 +153,15 @@ class TestSolveMitigationPlan:
         """Test supplier capacity forces split across alternate suppliers."""
         # Both orders want SUPP-001 but capacity only allows one
         order1_opts = [
-            _make_option(MitigationActionType.ALTERNATE_SUPPLIER, 5000.0, 4.0, supplier_id="SUPP-001"),
+            _make_option(
+                MitigationActionType.ALTERNATE_SUPPLIER, 5000.0, 4.0, supplier_id="SUPP-001"
+            ),
             _make_option(MitigationActionType.EXPEDITE_SHIPPING, 8000.0, 3.0),
         ]
         order2_opts = [
-            _make_option(MitigationActionType.ALTERNATE_SUPPLIER, 4000.0, 3.0, supplier_id="SUPP-001"),
+            _make_option(
+                MitigationActionType.ALTERNATE_SUPPLIER, 4000.0, 3.0, supplier_id="SUPP-001"
+            ),
             _make_option(MitigationActionType.INVENTORY_REALLOCATION, 2000.0, 2.0),
         ]
 
@@ -195,9 +199,7 @@ class TestSolveMitigationPlan:
         assert result.total_mitigation_cost_usd <= 20000.0
         # At most one order can use SUPP-001
         supp001_count = sum(
-            1
-            for opt in result.selected_options.values()
-            if "SUPP-001" in opt.description
+            1 for opt in result.selected_options.values() if "SUPP-001" in opt.description
         )
         assert supp001_count <= 1
 
@@ -390,7 +392,9 @@ class TestOptimizeSingleOrder:
     def test_single_order_with_supplier_capacity(self) -> None:
         """Test single-order with supplier capacity constraint."""
         options = [
-            _make_option(MitigationActionType.ALTERNATE_SUPPLIER, 2000.0, 3.0, supplier_id="SUPP-001"),
+            _make_option(
+                MitigationActionType.ALTERNATE_SUPPLIER, 2000.0, 3.0, supplier_id="SUPP-001"
+            ),
             _make_option(MitigationActionType.EXPEDITE_SHIPPING, 3000.0, 2.0),
         ]
 
@@ -546,6 +550,7 @@ class TestCostModelBehavior:
         - For low-value orders, fixed fee dominates → mitigation not worth it
         - For high-value orders, penalty dominates → mitigation justified
         """
+
         # Use centralized assumptions to create options
         def make_expedite_option(order_value: float) -> MitigationOption:
             cost = EXPEDITE_FIXED_FEE_USD + EXPEDITE_VARIABLE_RATE * order_value

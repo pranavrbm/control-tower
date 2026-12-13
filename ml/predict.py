@@ -84,7 +84,10 @@ def _load_models() -> None:
             log.info("SHAP explainer created successfully")
         except (ImportError, Exception) as e:
             if "_cext" in str(e) or "DLL load failed" in str(e):
-                log.warning("SHAP C extension not available (Windows App Control), SHAP explanations will use fallback: %s", e)
+                log.warning(
+                    "SHAP C extension not available (Windows App Control), SHAP explanations will use fallback: %s",
+                    e,
+                )
             else:
                 log.warning("Failed to create SHAP explainer: %s", e)
             _model_cache["_shap_explainer"] = None
@@ -179,9 +182,15 @@ def predict_risk(order_id: int | str) -> RiskResult:
             for idx in top_indices:
                 feature_name = feature_names[idx]
                 shap_val = float(shap_vals[idx])
-                direction: Literal["increases", "decreases"] = "increases" if shap_val > 0 else "decreases"
-                top_reasons.append(f"{feature_name} {direction} late delivery risk (SHAP: {shap_val:.3f})")
-                shap_drivers.append(ShapDriver(feature_name=feature_name, shap_value=shap_val, direction=direction))
+                direction: Literal["increases", "decreases"] = (
+                    "increases" if shap_val > 0 else "decreases"
+                )
+                top_reasons.append(
+                    f"{feature_name} {direction} late delivery risk (SHAP: {shap_val:.3f})"
+                )
+                shap_drivers.append(
+                    ShapDriver(feature_name=feature_name, shap_value=shap_val, direction=direction)
+                )
         except Exception as e:
             log.warning("SHAP explanation failed, using fallback: %s", e)
 
@@ -196,15 +205,25 @@ def predict_risk(order_id: int | str) -> RiskResult:
             importance_dict = {}
 
         # Map to feature names
-        for feat_name, importance in sorted(importance_dict.items(), key=lambda x: x[1], reverse=True)[:3]:
-            top_reasons.append(f"{feat_name} contributes to late delivery risk (gain: {importance:.3f})")
+        for feat_name, importance in sorted(
+            importance_dict.items(), key=lambda x: x[1], reverse=True
+        )[:3]:
+            top_reasons.append(
+                f"{feat_name} contributes to late delivery risk (gain: {importance:.3f})"
+            )
             # For fallback, we don't have SHAP values, so use importance as proxy
-            shap_drivers.append(ShapDriver(feature_name=feat_name, shap_value=float(importance), direction="increases"))
+            shap_drivers.append(
+                ShapDriver(
+                    feature_name=feat_name, shap_value=float(importance), direction="increases"
+                )
+            )
 
     # Ensure we have at least one reason
     if not top_reasons:
         top_reasons = ["Model prediction based on all features"]
-        shap_drivers = [ShapDriver(feature_name="all_features", shap_value=0.0, direction="increases")]
+        shap_drivers = [
+            ShapDriver(feature_name="all_features", shap_value=0.0, direction="increases")
+        ]
 
     return RiskResult(
         order_id=order_id,
@@ -277,8 +296,9 @@ if __name__ == "__main__":
     print(f"Decision threshold: {threshold:.3f}")
     for result in results:
         risk_flag = "HIGH RISK" if result.probability >= threshold else "OK"
-        print(f"Order {result.order_id}: P(late)={result.probability:.4f} [{risk_flag}], "
-              f"Anomaly={result.anomaly_score:.4f}")
+        print(
+            f"Order {result.order_id}: P(late)={result.probability:.4f} [{risk_flag}], "
+            f"Anomaly={result.anomaly_score:.4f}"
+        )
         for reason in result.top_3_shap_reasons:
             print(f"  - {reason}")
-

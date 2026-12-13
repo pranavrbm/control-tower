@@ -41,9 +41,16 @@ class TestSupplierGeneration:
         """Test that generated suppliers have all required columns."""
         df = _generate_realistic_suppliers()
         expected_columns = {
-            "supplier_id", "supplier_name", "region", "country",
-            "category", "on_time_rate", "late_rate", "avg_lead_time_days",
-            "unit_cost_multiplier", "capacity_score"
+            "supplier_id",
+            "supplier_name",
+            "region",
+            "country",
+            "category",
+            "on_time_rate",
+            "late_rate",
+            "avg_lead_time_days",
+            "unit_cost_multiplier",
+            "capacity_score",
         }
         assert set(df.columns) == expected_columns
 
@@ -138,7 +145,9 @@ class TestQueryAlternateSuppliers:
 
     def test_query_empty_category(self, sample_suppliers: pd.DataFrame) -> None:
         """Test querying non-existent category returns empty list."""
-        results = query_alternate_suppliers("East Asia", category="NonExistent", supplier_df=sample_suppliers, limit=5)
+        results = query_alternate_suppliers(
+            "East Asia", category="NonExistent", supplier_df=sample_suppliers, limit=5
+        )
         assert results == []
 
     def test_query_result_structure(self, sample_suppliers: pd.DataFrame) -> None:
@@ -147,9 +156,16 @@ class TestQueryAlternateSuppliers:
         assert len(results) == 1
         result = results[0]
         expected_keys = {
-            "supplier_id", "supplier_name", "region", "country", "category",
-            "on_time_rate", "avg_lead_time_days", "unit_cost_multiplier",
-            "capacity_score", "composite_score"
+            "supplier_id",
+            "supplier_name",
+            "region",
+            "country",
+            "category",
+            "on_time_rate",
+            "avg_lead_time_days",
+            "unit_cost_multiplier",
+            "capacity_score",
+            "composite_score",
         }
         assert set(result.keys()) == expected_keys
 
@@ -164,6 +180,7 @@ class TestMCPToolsRegistration:
 
     def test_all_five_tools_registered(self) -> None:
         """Test that all 5 tools are registered."""
+
         async def _check():
             tools = await mcp.list_tools()
             tool_names = {tool.name for tool in tools}
@@ -180,6 +197,7 @@ class TestMCPToolsRegistration:
 
     def test_tool_descriptions_present(self) -> None:
         """Test that all tools have descriptions."""
+
         async def _check():
             tools = await mcp.list_tools()
             for tool in tools:
@@ -193,8 +211,13 @@ class TestMCPToolsRegistration:
         list_tools()
         captured = capsys.readouterr()
         assert "Registered MCP Tools" in captured.out
-        for tool_name in ["get_order_details", "get_order_risk", "search_disruption_news",
-                          "get_alternate_suppliers", "estimate_mitigation_cost"]:
+        for tool_name in [
+            "get_order_details",
+            "get_order_risk",
+            "search_disruption_news",
+            "get_alternate_suppliers",
+            "estimate_mitigation_cost",
+        ]:
             assert tool_name in captured.out
 
 
@@ -205,17 +228,19 @@ class TestGetOrderDetails:
     def test_get_order_details_from_processed(self, mock_read_parquet: MagicMock) -> None:
         """Test getting order details from processed parquet."""
         # Mock processed data
-        mock_df = pd.DataFrame({
-            "order_region": ["North America"],
-            "order_country": ["USA"],
-            "category": ["Electronics"],
-            "shipping_mode": ["Express"],
-            "scheduled_shipping_days": [5],
-            "quantity": [100],
-            "sales": [5000.0],
-            "order_datetime": pd.date_range("2020-01-01", periods=1),
-            "late_delivery_risk": [0],
-        })
+        mock_df = pd.DataFrame(
+            {
+                "order_region": ["North America"],
+                "order_country": ["USA"],
+                "category": ["Electronics"],
+                "shipping_mode": ["Express"],
+                "scheduled_shipping_days": [5],
+                "quantity": [100],
+                "sales": [5000.0],
+                "order_datetime": pd.date_range("2020-01-01", periods=1),
+                "late_delivery_risk": [0],
+            }
+        )
         mock_read_parquet.return_value = mock_df
 
         result = get_order_details(0)
@@ -241,15 +266,17 @@ class TestGetOrderDetails:
         mock_exists.side_effect = [False, False, False, True]
 
         # Mock raw data
-        mock_raw_df = pd.DataFrame({
-            "Order Region": ["Europe"],
-            "Order Country": ["Germany"],
-            "Category Name": ["Semiconductors"],
-            "Shipping Mode": ["Standard"],
-            "Days for shipment (scheduled)": [10],
-            "Order Item Quantity": [50],
-            "Sales": [2500.0],
-        })
+        mock_raw_df = pd.DataFrame(
+            {
+                "Order Region": ["Europe"],
+                "Order Country": ["Germany"],
+                "Category Name": ["Semiconductors"],
+                "Shipping Mode": ["Standard"],
+                "Days for shipment (scheduled)": [10],
+                "Order Item Quantity": [50],
+                "Sales": [2500.0],
+            }
+        )
         mock_read_csv.return_value = mock_raw_df
 
         result = get_order_details(0)
@@ -263,7 +290,9 @@ class TestGetOrderDetails:
 
     @patch("mcp_servers.supply_chain_server.pd.read_parquet")
     @patch("mcp_servers.supply_chain_server.pd.read_csv")
-    def test_get_order_details_not_found(self, mock_read_csv: MagicMock, mock_read_parquet: MagicMock) -> None:
+    def test_get_order_details_not_found(
+        self, mock_read_csv: MagicMock, mock_read_parquet: MagicMock
+    ) -> None:
         """Test error when order not found in any data source."""
         mock_df = pd.DataFrame({"order_region": ["Test"]})  # Only 1 row
         mock_read_parquet.return_value = mock_df
@@ -344,7 +373,11 @@ class TestGetAlternateSuppliers:
         mock_df = _generate_realistic_suppliers()
         mock_build.return_value = mock_df
         mock_query.return_value = [
-            {"supplier_id": "SUP-EAS-001", "supplier_name": "Test Supplier", "composite_score": 0.95}
+            {
+                "supplier_id": "SUP-EAS-001",
+                "supplier_name": "Test Supplier",
+                "composite_score": 0.95,
+            }
         ]
 
         results = get_alternate_suppliers("East Asia", category="Semiconductors", limit=3)
@@ -380,7 +413,9 @@ class TestEstimateMitigationCost:
 
     @patch("mcp_servers.supply_chain_server.get_order_details")
     @patch("mcp_servers.supply_chain_server.get_supplier_by_id")
-    def test_estimate_alternate_supplier(self, mock_get_supplier: MagicMock, mock_get_order: MagicMock) -> None:
+    def test_estimate_alternate_supplier(
+        self, mock_get_supplier: MagicMock, mock_get_order: MagicMock
+    ) -> None:
         """Test alternate_supplier cost estimation using centralized assumptions."""
         mock_get_order.return_value = {
             "order_id": "123",
@@ -469,7 +504,9 @@ class TestCLIEntrypoint:
 
     @patch("mcp_servers.supply_chain_server.build_supplier_table")
     @patch("mcp_servers.suppliers.USAID_CSV_PATH", new_callable=lambda: Path("nonexistent.csv"))
-    def test_cli_build_suppliers(self, _mock_usaid_path: MagicMock, mock_build: MagicMock, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_cli_build_suppliers(
+        self, _mock_usaid_path: MagicMock, mock_build: MagicMock, capsys: pytest.CaptureFixture[str]
+    ) -> None:
         """Test --build-suppliers flag."""
         mock_build.return_value = _generate_realistic_suppliers()
 
@@ -536,8 +573,16 @@ Vendor C,Nigeria,Pharmaceuticals,ARVs,2023-06-10,2023-06-08,2023-06-01,12.0,200
 
         # Check schema matches expected output
         expected_cols = {
-            "supplier_id", "supplier_name", "region", "country", "category",
-            "on_time_rate", "late_rate", "avg_lead_time_days", "unit_cost_multiplier", "capacity_score"
+            "supplier_id",
+            "supplier_name",
+            "region",
+            "country",
+            "category",
+            "on_time_rate",
+            "late_rate",
+            "avg_lead_time_days",
+            "unit_cost_multiplier",
+            "capacity_score",
         }
         assert set(result.columns) == expected_cols
 
@@ -568,7 +613,9 @@ Vendor C,Nigeria,Pharmaceuticals,ARVs,2023-06-10,2023-06-08,2023-06-01,12.0,200
         # Check value ranges
         assert (result["on_time_rate"] >= 0.0).all() and (result["on_time_rate"] <= 1.0).all()
         assert (result["avg_lead_time_days"] >= 1).all()
-        assert (result["unit_cost_multiplier"] >= 0.5).all() and (result["unit_cost_multiplier"] <= 2.5).all()
+        assert (result["unit_cost_multiplier"] >= 0.5).all() and (
+            result["unit_cost_multiplier"] <= 2.5
+        ).all()
         assert (result["capacity_score"] >= 0.50).all() and (result["capacity_score"] <= 0.99).all()
 
         # Vendor A: 4/6 on-time (delivered <= scheduled) = 0.666...
@@ -577,9 +624,9 @@ Vendor C,Nigeria,Pharmaceuticals,ARVs,2023-06-10,2023-06-08,2023-06-01,12.0,200
         vendor_a_ot = vendor_a["on_time_rate"]
         vendor_b_ot = vendor_b["on_time_rate"]
         vendor_c_ot = vendor_c["on_time_rate"]
-        assert abs(vendor_a_ot - 4/6) < 0.01
-        assert abs(vendor_b_ot - 3/6) < 0.01
-        assert abs(vendor_c_ot - 3/5) < 0.01
+        assert abs(vendor_a_ot - 4 / 6) < 0.01
+        assert abs(vendor_b_ot - 3 / 6) < 0.01
+        assert abs(vendor_c_ot - 3 / 5) < 0.01
 
         # Lead times should be positive integers
         assert isinstance(vendor_a["avg_lead_time_days"], (int, np.integer))
@@ -619,7 +666,10 @@ Vendor Y,Germany,Electronics,Components,2023-03-20,2023-03-22,2023-03-05,19.5,55
         # Low shipment vendor
         for _j in range(3):
             rows.append("SmallVendor,Kenya,Pharma,ARVs,2023-01-15,2023-01-10,2023-01-01,10.0,100")
-        csv_content = "vendor,country,product group,sub classification,scheduled delivery date,delivered to client date,po sent to vendor date,unit price,line item quantity\n" + "\n".join(rows)
+        csv_content = (
+            "vendor,country,product group,sub classification,scheduled delivery date,delivered to client date,po sent to vendor date,unit price,line item quantity\n"
+            + "\n".join(rows)
+        )
 
         csv_path = tmp_path / "test_scms_filter.csv"
         csv_path.write_text(csv_content)

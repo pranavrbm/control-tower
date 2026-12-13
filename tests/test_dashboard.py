@@ -131,8 +131,10 @@ class TestReadBacktestNetCostAvoided:
             temp_path = Path(f.name)
 
         try:
-            with patch("dashboard.app.Path", return_value=temp_path), \
-                 patch("dashboard.app.Path.exists", return_value=True):
+            with (
+                patch("dashboard.app.Path", return_value=temp_path),
+                patch("dashboard.app.Path.exists", return_value=True),
+            ):
                 result = read_backtest_net_cost_avoided()
             assert result["value"] == 125000.0
             assert "Net benefit vs no action" in result["note"]
@@ -154,8 +156,10 @@ class TestReadBacktestNetCostAvoided:
             temp_path = Path(f.name)
 
         try:
-            with patch("dashboard.app.Path", return_value=temp_path), \
-                 patch("dashboard.app.Path.exists", return_value=True):
+            with (
+                patch("dashboard.app.Path", return_value=temp_path),
+                patch("dashboard.app.Path.exists", return_value=True),
+            ):
                 result = read_backtest_net_cost_avoided()
             assert result["value"] is None
             assert "missing net benefit data" in result["note"]
@@ -170,8 +174,10 @@ class TestReadBacktestNetCostAvoided:
             temp_path = Path(f.name)
 
         try:
-            with patch("dashboard.app.Path", return_value=temp_path), \
-                 patch("dashboard.app.Path.exists", return_value=True):
+            with (
+                patch("dashboard.app.Path", return_value=temp_path),
+                patch("dashboard.app.Path.exists", return_value=True),
+            ):
                 result = read_backtest_net_cost_avoided()
             assert result["value"] is None
             assert "Failed to read backtest summary" in result["note"]
@@ -189,7 +195,10 @@ class TestComputeKpiMetrics:
             {"status": "awaiting_approval", "risk_probability": 0.5, "order_value_usd": 10000.0},
             {"status": "completed", "total_cost_usd": 5000.0},
         ]
-        with patch("dashboard.app.read_backtest_net_cost_avoided", return_value={"value": 125000.0, "note": "Test note"}):
+        with patch(
+            "dashboard.app.read_backtest_net_cost_avoided",
+            return_value={"value": 125000.0, "note": "Test note"},
+        ):
             metrics = compute_kpi_metrics(workflows)
         assert metrics["total_workflows"] == 2
         assert metrics["pending_approvals"] == 1
@@ -201,7 +210,10 @@ class TestComputeKpiMetrics:
     def test_kpi_no_backtest(self) -> None:
         """Test KPI metrics when backtest not run."""
         workflows = [{"status": "awaiting_approval"}]
-        with patch("dashboard.app.read_backtest_net_cost_avoided", return_value={"value": None, "note": "Run the backtest"}):
+        with patch(
+            "dashboard.app.read_backtest_net_cost_avoided",
+            return_value={"value": None, "note": "Run the backtest"},
+        ):
             metrics = compute_kpi_metrics(workflows)
         assert metrics["net_cost_avoided_usd"] is None
         assert "Run the backtest" in metrics["net_cost_avoided_note"]

@@ -25,6 +25,7 @@ from schemas import (
 # Fixtures
 # ============================================================================
 
+
 @pytest.fixture
 def client() -> TestClient:
     """Create a test client with lifespan."""
@@ -78,6 +79,7 @@ def sample_plan() -> Plan:
 # Test Helpers
 # ============================================================================
 
+
 class MockInterrupt:
     """Mock interrupt for testing."""
 
@@ -105,19 +107,23 @@ def _create_mock_workflow_result(  # noqa: PLR0913
     }
 
     if interrupt and status == "awaiting_approval":
-        result["__interrupt__"] = [MockInterrupt({
-            "message": "Plan requires approval",
-            "plan": {
-                "plan_id": str(plan.plan_id) if plan else str(uuid4()),
-                "order_ids": ["0"],
-                "risk_score": 0.85,
-                "total_estimated_cost_usd": 5000.0,
-                "total_estimated_delay_reduction_days": 4.0,
-                "root_cause_summary": root_cause,
-                "options": [],
-                "recommended_option_id": str(plan.recommended_option_id) if plan else None,
-            },
-        })]
+        result["__interrupt__"] = [
+            MockInterrupt(
+                {
+                    "message": "Plan requires approval",
+                    "plan": {
+                        "plan_id": str(plan.plan_id) if plan else str(uuid4()),
+                        "order_ids": ["0"],
+                        "risk_score": 0.85,
+                        "total_estimated_cost_usd": 5000.0,
+                        "total_estimated_delay_reduction_days": 4.0,
+                        "root_cause_summary": root_cause,
+                        "options": [],
+                        "recommended_option_id": str(plan.recommended_option_id) if plan else None,
+                    },
+                }
+            )
+        ]
 
     return result
 
@@ -125,6 +131,7 @@ def _create_mock_workflow_result(  # noqa: PLR0913
 # ============================================================================
 # Health Endpoint Tests
 # ============================================================================
+
 
 def test_health_endpoint(client: TestClient) -> None:
     """Test /health endpoint returns correct structure."""
@@ -145,6 +152,7 @@ def test_health_endpoint(client: TestClient) -> None:
 # Workflow Run Tests
 # ============================================================================
 
+
 def test_run_workflow_low_risk_complete(client: TestClient) -> None:
     """Test low-risk order completes without interrupt."""
     with patch("api.main.run_workflow", new_callable=AsyncMock) as mock_run:
@@ -161,12 +169,15 @@ def test_run_workflow_low_risk_complete(client: TestClient) -> None:
             interrupt=False,
         )
 
-        response = client.post("/workflows/run", json={
-            "order_id": 1,
-            "risk_threshold": 0.35,
-            "max_budget_usd": 15000.0,
-            "use_fake_llm": True,
-        })
+        response = client.post(
+            "/workflows/run",
+            json={
+                "order_id": 1,
+                "risk_threshold": 0.35,
+                "max_budget_usd": 15000.0,
+                "use_fake_llm": True,
+            },
+        )
 
         assert response.status_code == 200
         data = response.json()
@@ -178,7 +189,9 @@ def test_run_workflow_low_risk_complete(client: TestClient) -> None:
         assert data["interrupt_payload"] is None
 
 
-def test_run_workflow_high_risk_hitl_pause(client: TestClient, sample_risk_result: RiskResult, sample_plan: Plan) -> None:
+def test_run_workflow_high_risk_hitl_pause(
+    client: TestClient, sample_risk_result: RiskResult, sample_plan: Plan
+) -> None:
     """Test high-risk order pauses at approval gate."""
     with patch("api.main.run_workflow", new_callable=AsyncMock) as mock_run:
         mock_run.return_value = _create_mock_workflow_result(
@@ -188,12 +201,15 @@ def test_run_workflow_high_risk_hitl_pause(client: TestClient, sample_risk_resul
             root_cause="Port congestion in Shanghai",
         )
 
-        response = client.post("/workflows/run", json={
-            "order_id": 0,
-            "risk_threshold": 0.35,
-            "max_budget_usd": 15000.0,
-            "use_fake_llm": True,
-        })
+        response = client.post(
+            "/workflows/run",
+            json={
+                "order_id": 0,
+                "risk_threshold": 0.35,
+                "max_budget_usd": 15000.0,
+                "use_fake_llm": True,
+            },
+        )
 
         assert response.status_code == 200
         data = response.json()
@@ -211,10 +227,13 @@ def test_run_workflow_invalid_order(client: TestClient) -> None:
     with patch("api.main.run_workflow", new_callable=AsyncMock) as mock_run:
         mock_run.side_effect = ValueError("Order not found")
 
-        response = client.post("/workflows/run", json={
-            "order_id": 99999,
-            "use_fake_llm": True,
-        })
+        response = client.post(
+            "/workflows/run",
+            json={
+                "order_id": 99999,
+                "use_fake_llm": True,
+            },
+        )
 
         assert response.status_code == 500
         data = response.json()
@@ -224,6 +243,7 @@ def test_run_workflow_invalid_order(client: TestClient) -> None:
 # ============================================================================
 # Workflow List Tests
 # ============================================================================
+
 
 def test_list_workflows_empty(client: TestClient) -> None:
     """Test listing workflows when empty."""
@@ -237,7 +257,9 @@ def test_list_workflows_empty(client: TestClient) -> None:
     assert len(data) == 0
 
 
-def test_list_workflows_with_data(client: TestClient, sample_risk_result: RiskResult, sample_plan: Plan) -> None:
+def test_list_workflows_with_data(
+    client: TestClient, sample_risk_result: RiskResult, sample_plan: Plan
+) -> None:
     """Test listing workflows with data."""
     # Clear and add test workflow
     _app_state["workflows"].clear()
@@ -294,7 +316,10 @@ def test_list_workflows_filter_by_status(client: TestClient) -> None:
 # Workflow Detail Tests
 # ============================================================================
 
-def test_get_workflow_found(client: TestClient, sample_risk_result: RiskResult, sample_plan: Plan) -> None:
+
+def test_get_workflow_found(
+    client: TestClient, sample_risk_result: RiskResult, sample_plan: Plan
+) -> None:
     """Test getting a workflow that exists."""
     _app_state["workflows"].clear()
     thread_id = "test-thread-detail"
@@ -334,7 +359,10 @@ def test_get_workflow_not_found(client: TestClient) -> None:
 # Workflow Approve Tests
 # ============================================================================
 
-def test_approve_workflow_approve(client: TestClient, sample_risk_result: RiskResult, sample_plan: Plan) -> None:
+
+def test_approve_workflow_approve(
+    client: TestClient, sample_risk_result: RiskResult, sample_plan: Plan
+) -> None:
     """Test approving a workflow."""
     _app_state["workflows"].clear()
     thread_id = "test-approve-1"
@@ -360,11 +388,14 @@ def test_approve_workflow_approve(client: TestClient, sample_risk_result: RiskRe
             "traces": [],
         }
 
-        response = client.post(f"/workflows/{thread_id}/approve", json={
-            "decision": "approve",
-            "decided_by": "Test Operator",
-            "comments": "Looks good",
-        })
+        response = client.post(
+            f"/workflows/{thread_id}/approve",
+            json={
+                "decision": "approve",
+                "decided_by": "Test Operator",
+                "comments": "Looks good",
+            },
+        )
 
         assert response.status_code == 200
         data = response.json()
@@ -374,7 +405,9 @@ def test_approve_workflow_approve(client: TestClient, sample_risk_result: RiskRe
         assert data["execution_summary"] == "Executed successfully"
 
 
-def test_approve_workflow_reject(client: TestClient, sample_risk_result: RiskResult, sample_plan: Plan) -> None:
+def test_approve_workflow_reject(
+    client: TestClient, sample_risk_result: RiskResult, sample_plan: Plan
+) -> None:
     """Test rejecting a workflow."""
     _app_state["workflows"].clear()
     thread_id = "test-reject-1"
@@ -399,11 +432,14 @@ def test_approve_workflow_reject(client: TestClient, sample_risk_result: RiskRes
             "traces": [],
         }
 
-        response = client.post(f"/workflows/{thread_id}/approve", json={
-            "decision": "reject",
-            "decided_by": "Test Operator",
-            "comments": "Too expensive",
-        })
+        response = client.post(
+            f"/workflows/{thread_id}/approve",
+            json={
+                "decision": "reject",
+                "decided_by": "Test Operator",
+                "comments": "Too expensive",
+            },
+        )
 
         assert response.status_code == 200
         data = response.json()
@@ -429,10 +465,13 @@ def test_approve_workflow_not_awaiting(client: TestClient, sample_plan: Plan) ->
         "updated_at": datetime.now(UTC),
     }
 
-    response = client.post(f"/workflows/{thread_id}/approve", json={
-        "decision": "approve",
-        "decided_by": "Test Operator",
-    })
+    response = client.post(
+        f"/workflows/{thread_id}/approve",
+        json={
+            "decision": "approve",
+            "decided_by": "Test Operator",
+        },
+    )
 
     assert response.status_code == 400
     data = response.json()
@@ -442,16 +481,20 @@ def test_approve_workflow_not_awaiting(client: TestClient, sample_plan: Plan) ->
 
 def test_approve_workflow_not_found(client: TestClient) -> None:
     """Test approving a non-existent workflow."""
-    response = client.post("/workflows/nonexistent/approve", json={
-        "decision": "approve",
-        "decided_by": "Test Operator",
-    })
+    response = client.post(
+        "/workflows/nonexistent/approve",
+        json={
+            "decision": "approve",
+            "decided_by": "Test Operator",
+        },
+    )
     assert response.status_code == 404
 
 
 # ============================================================================
 # Sim Trigger Tests
 # ============================================================================
+
 
 def test_sim_trigger(client: TestClient) -> None:
     """Test triggering simulation."""
@@ -471,11 +514,14 @@ def test_sim_trigger(client: TestClient) -> None:
             }
         ]
 
-        response = client.post("/sim/trigger", json={
-            "count": 3,
-            "trigger_workflows": False,
-            "use_fake_llm": True,
-        })
+        response = client.post(
+            "/sim/trigger",
+            json={
+                "count": 3,
+                "trigger_workflows": False,
+                "use_fake_llm": True,
+            },
+        )
 
         assert response.status_code == 200
         data = response.json()
@@ -502,11 +548,14 @@ def test_sim_trigger_with_workflows(client: TestClient) -> None:
             }
         ]
 
-        response = client.post("/sim/trigger", json={
-            "count": 1,
-            "trigger_workflows": True,
-            "use_fake_llm": True,
-        })
+        response = client.post(
+            "/sim/trigger",
+            json={
+                "count": 1,
+                "trigger_workflows": True,
+                "use_fake_llm": True,
+            },
+        )
 
         assert response.status_code == 200
         data = response.json()
@@ -517,6 +566,7 @@ def test_sim_trigger_with_workflows(client: TestClient) -> None:
 # ============================================================================
 # Events Endpoint Tests
 # ============================================================================
+
 
 def test_get_events(client: TestClient) -> None:
     """Test getting recent events."""
@@ -549,15 +599,19 @@ def test_get_events(client: TestClient) -> None:
 # Error Handling Tests
 # ============================================================================
 
+
 def test_error_response_format(client: TestClient) -> None:
     """Test that error responses follow standard format."""
     with patch("api.main.run_workflow", new_callable=AsyncMock) as mock_run:
         mock_run.side_effect = Exception("Internal error")
 
-        response = client.post("/workflows/run", json={
-            "order_id": 0,
-            "use_fake_llm": True,
-        })
+        response = client.post(
+            "/workflows/run",
+            json={
+                "order_id": 0,
+                "use_fake_llm": True,
+            },
+        )
 
         assert response.status_code == 500
         data = response.json()

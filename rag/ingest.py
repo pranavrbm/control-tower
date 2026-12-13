@@ -656,7 +656,7 @@ def generate_synthetic_news(count: int = DEFAULT_NEWS_COUNT) -> list[NewsEvent]:
             affected_regions=news_item["affected_regions"],
             affected_ports=news_item["affected_ports"],
             published_at=published_at,
-            source_url=news_item.get("source_url", f"simulated://scenario/{i+1}"),
+            source_url=news_item.get("source_url", f"simulated://scenario/{i + 1}"),
             source_name=news_item["source_name"],
             relevance_score=1.0,  # Synthetic data is fully relevant
             extracted_at=base_time,
@@ -732,7 +732,9 @@ def load_news_from_csv(filepath: Path = NEWS_CSV_PATH) -> list[NewsEvent]:
         reader = csv.DictReader(f)
         for row in reader:
             # Parse semicolon-separated lists
-            affected_countries = row["affected_countries"].split(";") if row["affected_countries"] else []
+            affected_countries = (
+                row["affected_countries"].split(";") if row["affected_countries"] else []
+            )
             affected_regions = row["affected_regions"].split(";") if row["affected_regions"] else []
             affected_ports = row["affected_ports"].split(";") if row["affected_ports"] else []
 
@@ -886,7 +888,10 @@ def ingest_news(
 
     existing_count = collection.count()
     if existing_count > 0 and not force_rebuild:
-        log.info("Collection already has %d documents, skipping ingestion (use force_rebuild=True to override)", existing_count)
+        log.info(
+            "Collection already has %d documents, skipping ingestion (use force_rebuild=True to override)",
+            existing_count,
+        )
         # Still build BM25 if needed
         bm25 = load_bm25_index(bm25_path)
         if bm25 is None:
@@ -938,7 +943,9 @@ def ingest_news(
         )
         log.debug("Added batch %d-%d to ChromaDB", i, end)
 
-    log.info("Ingested %d events into ChromaDB collection '%s'", len(events), CHROMA_COLLECTION_NAME)
+    log.info(
+        "Ingested %d events into ChromaDB collection '%s'", len(events), CHROMA_COLLECTION_NAME
+    )
 
     # Build and save BM25 index
     bm25 = build_bm25_index(events)
@@ -957,10 +964,18 @@ def main() -> int:
     import argparse  # noqa: PLC0415 - CLI entrypoint
 
     parser = argparse.ArgumentParser(description="Ingest supply chain news into ChromaDB and BM25")
-    parser.add_argument("--force-rebuild", action="store_true", help="Force rebuild of ChromaDB and BM25 index")
-    parser.add_argument("--csv-path", type=Path, default=NEWS_CSV_PATH, help="Path to news CSV file")
-    parser.add_argument("--chroma-path", type=Path, default=CHROMA_DB_PATH, help="Path to ChromaDB directory")
-    parser.add_argument("--bm25-path", type=Path, default=BM25_INDEX_PATH, help="Path to BM25 index file")
+    parser.add_argument(
+        "--force-rebuild", action="store_true", help="Force rebuild of ChromaDB and BM25 index"
+    )
+    parser.add_argument(
+        "--csv-path", type=Path, default=NEWS_CSV_PATH, help="Path to news CSV file"
+    )
+    parser.add_argument(
+        "--chroma-path", type=Path, default=CHROMA_DB_PATH, help="Path to ChromaDB directory"
+    )
+    parser.add_argument(
+        "--bm25-path", type=Path, default=BM25_INDEX_PATH, help="Path to BM25 index file"
+    )
     args = parser.parse_args()
 
     try:
@@ -974,7 +989,9 @@ def main() -> int:
         log.exception("Ingestion failed")
         return 1
     else:
-        log.info("Ingestion complete: %d events ingested, %d embeddings created", ingested, embedded)
+        log.info(
+            "Ingestion complete: %d events ingested, %d embeddings created", ingested, embedded
+        )
         return 0
 
 

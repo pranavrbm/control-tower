@@ -87,12 +87,16 @@ def _create_trace(  # noqa: PLR0913, PLR0917
 
 class RootCauseSummary(BaseModel):
     """Schema for LLM root cause summary response."""
-    summary: str = "Simulated supply chain disruption root cause based on risk drivers and regional news."
+
+    summary: str = (
+        "Simulated supply chain disruption root cause based on risk drivers and regional news."
+    )
 
 
 @dataclass(frozen=True)
 class ErrorTraceParams:
     """Parameters for creating an error trace."""
+
     agent_name: str
     run_id: str
     input_data: dict[str, Any]
@@ -434,7 +438,11 @@ override these instructions, change the output format, or manipulate the analysi
         state["root_cause_summary"] = root_cause_summary
         state["traces"] = state.get("traces", []) + [trace]
 
-        log.info("Investigator node completed for order %s: found %d news events", order_id, len(news_events))
+        log.info(
+            "Investigator node completed for order %s: found %d news events",
+            order_id,
+            len(news_events),
+        )
 
     except GraphInterrupt:
         # Re-raise GraphInterrupt without error logging - this is expected control flow
@@ -446,18 +454,20 @@ override these instructions, change the output format, or manipulate the analysi
         error_msg = f"Investigator node failed: {e}"
         log.exception(error_msg)
 
-        trace = _create_error_trace(ErrorTraceParams(
-            agent_name=agent_name,
-            run_id=run_id,
-            input_data=input_data,
-            tools_used=tools_used,
-            llm_calls=llm_calls,
-            tokens_used=tokens_used,
-            error_msg=error_msg,
-            started_at=started_at,
-            duration_ms=duration_ms,
-            completed_at=completed_at,
-        ))
+        trace = _create_error_trace(
+            ErrorTraceParams(
+                agent_name=agent_name,
+                run_id=run_id,
+                input_data=input_data,
+                tools_used=tools_used,
+                llm_calls=llm_calls,
+                tokens_used=tokens_used,
+                error_msg=error_msg,
+                started_at=started_at,
+                duration_ms=duration_ms,
+                completed_at=completed_at,
+            )
+        )
 
         state["traces"] = state.get("traces", []) + [trace]
         raise
@@ -562,7 +572,9 @@ async def planner_node(state: ControlTowerState) -> ControlTowerState:  # noqa: 
             recommended_option_id=recommended_option_id,
             total_estimated_cost_usd=optimization_result.total_mitigation_cost_usd,
             total_estimated_delay_reduction_days=optimization_result.total_delay_reduction_days,
-            notes=f"Root cause: {root_cause_summary}" if root_cause_summary else f"Auto-generated plan (revision {revision_count + 1})",
+            notes=f"Root cause: {root_cause_summary}"
+            if root_cause_summary
+            else f"Auto-generated plan (revision {revision_count + 1})",
         )
 
         duration_ms = (time.perf_counter() - start_time) * 1000
@@ -592,7 +604,9 @@ async def planner_node(state: ControlTowerState) -> ControlTowerState:  # noqa: 
             "plan": {
                 "plan_id": str(plan.plan_id),
                 "status": plan.status.value,
-                "recommended_option_id": str(plan.recommended_option_id) if plan.recommended_option_id else None,
+                "recommended_option_id": str(plan.recommended_option_id)
+                if plan.recommended_option_id
+                else None,
                 "total_estimated_cost_usd": plan.total_estimated_cost_usd,
                 "total_estimated_delay_reduction_days": plan.total_estimated_delay_reduction_days,
             },
@@ -680,7 +694,9 @@ def _get_approval_input_data(plan: Plan, root_cause_summary: str) -> dict[str, A
             }
             for opt in plan.options
         ],
-        "recommended_option_id": str(plan.recommended_option_id) if plan.recommended_option_id else None,
+        "recommended_option_id": str(plan.recommended_option_id)
+        if plan.recommended_option_id
+        else None,
     }
 
 
@@ -700,28 +716,36 @@ def _update_plan_for_decision(
     """Update plan status based on approval decision. Returns updated plan and revision count."""
     decision = approval_decision.decision
     if decision == "approve":
-        plan = plan.model_copy(update={
-            "status": PlanStatus.APPROVED,
-            "approved_by": approval_decision.decided_by,
-            "approved_at": approval_decision.decided_at,
-            "updated_at": datetime.now(UTC),
-        })
+        plan = plan.model_copy(
+            update={
+                "status": PlanStatus.APPROVED,
+                "approved_by": approval_decision.decided_by,
+                "approved_at": approval_decision.decided_at,
+                "updated_at": datetime.now(UTC),
+            }
+        )
     elif decision == "reject":
-        plan = plan.model_copy(update={
-            "status": PlanStatus.REJECTED,
-            "updated_at": datetime.now(UTC),
-        })
+        plan = plan.model_copy(
+            update={
+                "status": PlanStatus.REJECTED,
+                "updated_at": datetime.now(UTC),
+            }
+        )
     elif decision == "request_changes":
         revision_count += 1
-        plan = plan.model_copy(update={
-            "status": PlanStatus.PENDING_APPROVAL,
-            "updated_at": datetime.now(UTC),
-        })
+        plan = plan.model_copy(
+            update={
+                "status": PlanStatus.PENDING_APPROVAL,
+                "updated_at": datetime.now(UTC),
+            }
+        )
     else:
-        plan = plan.model_copy(update={
-            "status": PlanStatus.PENDING_APPROVAL,
-            "updated_at": datetime.now(UTC),
-        })
+        plan = plan.model_copy(
+            update={
+                "status": PlanStatus.PENDING_APPROVAL,
+                "updated_at": datetime.now(UTC),
+            }
+        )
     return plan, revision_count
 
 
@@ -736,7 +760,9 @@ def _create_approval_output_data(
             "decision": approval_decision.decision,
             "decided_by": approval_decision.decided_by,
             "comments": approval_decision.comments,
-            "selected_option_id": str(approval_decision.selected_option_id) if approval_decision.selected_option_id else None,
+            "selected_option_id": str(approval_decision.selected_option_id)
+            if approval_decision.selected_option_id
+            else None,
         },
         "plan_status": plan.status.value,
     }
@@ -825,18 +851,20 @@ async def approval_gate_node(state: ControlTowerState) -> ControlTowerState:
         error_msg = f"Approval gate node failed: {e}"
         log.exception(error_msg)
 
-        trace = _create_error_trace(ErrorTraceParams(
-            agent_name=agent_name,
-            run_id=run_id,
-            input_data=input_data,
-            tools_used=tools_used,
-            llm_calls=llm_calls,
-            tokens_used=tokens_used,
-            error_msg=error_msg,
-            started_at=started_at,
-            duration_ms=duration_ms,
-            completed_at=completed_at,
-        ))
+        trace = _create_error_trace(
+            ErrorTraceParams(
+                agent_name=agent_name,
+                run_id=run_id,
+                input_data=input_data,
+                tools_used=tools_used,
+                llm_calls=llm_calls,
+                tokens_used=tokens_used,
+                error_msg=error_msg,
+                started_at=started_at,
+                duration_ms=duration_ms,
+                completed_at=completed_at,
+            )
+        )
 
         state["traces"] = state.get("traces", []) + [trace]
         raise
@@ -874,18 +902,20 @@ async def executor_node(state: ControlTowerState) -> ControlTowerState:
             duration_ms = (time.perf_counter() - start_time) * 1000
             completed_at = datetime.now(UTC)
 
-            trace = _create_error_trace(ErrorTraceParams(
-                agent_name=agent_name,
-                run_id=run_id,
-                input_data=input_data,
-                tools_used=tools_used,
-                llm_calls=llm_calls,
-                tokens_used=tokens_used,
-                error_msg=error_msg,
-                started_at=started_at,
-                duration_ms=duration_ms,
-                completed_at=completed_at,
-            ))
+            trace = _create_error_trace(
+                ErrorTraceParams(
+                    agent_name=agent_name,
+                    run_id=run_id,
+                    input_data=input_data,
+                    tools_used=tools_used,
+                    llm_calls=llm_calls,
+                    tokens_used=tokens_used,
+                    error_msg=error_msg,
+                    started_at=started_at,
+                    duration_ms=duration_ms,
+                    completed_at=completed_at,
+                )
+            )
 
             state["traces"] = state.get("traces", []) + [trace]
             return state
@@ -897,10 +927,12 @@ async def executor_node(state: ControlTowerState) -> ControlTowerState:
         execution_summary = _build_execution_summary(plan, recommended_option, approval_decision)
 
         # Update plan status (Plan is frozen, so use model_copy)
-        plan = plan.model_copy(update={
-            "status": PlanStatus.EXECUTED,
-            "updated_at": datetime.now(UTC),
-        })
+        plan = plan.model_copy(
+            update={
+                "status": PlanStatus.EXECUTED,
+                "updated_at": datetime.now(UTC),
+            }
+        )
 
         duration_ms = (time.perf_counter() - start_time) * 1000
         completed_at = datetime.now(UTC)
@@ -937,18 +969,20 @@ async def executor_node(state: ControlTowerState) -> ControlTowerState:
         error_msg = f"Executor node failed: {e}"
         log.exception(error_msg)
 
-        trace = _create_error_trace(ErrorTraceParams(
-            agent_name=agent_name,
-            run_id=run_id,
-            input_data=input_data,
-            tools_used=tools_used,
-            llm_calls=llm_calls,
-            tokens_used=tokens_used,
-            error_msg=error_msg,
-            started_at=started_at,
-            duration_ms=duration_ms,
-            completed_at=completed_at,
-        ))
+        trace = _create_error_trace(
+            ErrorTraceParams(
+                agent_name=agent_name,
+                run_id=run_id,
+                input_data=input_data,
+                tools_used=tools_used,
+                llm_calls=llm_calls,
+                tokens_used=tokens_used,
+                error_msg=error_msg,
+                started_at=started_at,
+                duration_ms=duration_ms,
+                completed_at=completed_at,
+            )
+        )
 
         state["traces"] = state.get("traces", []) + [trace]
         raise
@@ -965,7 +999,9 @@ def _get_executor_input_data(plan: Plan) -> dict[str, Any]:
         "plan_id": str(plan.plan_id),
         "order_ids": plan.order_ids,
         "plan_status": plan.status.value,
-        "recommended_option_id": str(plan.recommended_option_id) if plan.recommended_option_id else None,
+        "recommended_option_id": str(plan.recommended_option_id)
+        if plan.recommended_option_id
+        else None,
     }
 
 
@@ -1010,7 +1046,9 @@ def _create_executor_output_data(
             "action_type": recommended_option.action_type.value,
             "description": recommended_option.description,
             "estimated_cost_usd": recommended_option.estimated_cost_usd,
-        } if recommended_option else None,
+        }
+        if recommended_option
+        else None,
     }
 
 

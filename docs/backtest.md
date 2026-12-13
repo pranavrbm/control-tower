@@ -1,0 +1,130 @@
+# Backtest Assumptions & Caveats
+
+Generated: 2026-12-13T03:14:37.757754+00:00
+
+## Core Assumptions (from `optimizer/assumptions.py`)
+
+- All mitigation cost, delay reduction, and confidence parameters are sourced from `optimizer/assumptions.py`.
+- These are **assumptions, not observed facts**. They should be calibrated with real operational data before production use.
+- **No assumptions were tuned to favor any policy**, including the full system.
+
+### AUC Comparison
+
+- **Model AUC (test)**: 0.7621
+
+- **Shipping-Mode Lookup AUC (test)**: 0.7092
+
+- **TRAIN Late Rates by Shipping Mode**:
+
+  - First Class: 95.6%
+
+  - Second Class: 77.0%
+
+  - Same Day: 43.8%
+
+  - Standard Class: 38.1%
+
+
+- **Lookup Threshold**: 50% (modes above: First Class, Second Class)
+
+### Mitigation Action Parameters (Base Values)
+
+- Average order value (test): **$238.62**
+
+| Action | Fixed Fee (base) | Variable Rate | Base Delay Reduction | Confidence |
+
+|--------|------------------|---------------|---------------------|------------|
+
+| Expedite Shipping | $150 | 20% | 3.0 days | 0.85 |
+
+| Alternate Supplier | $1000 | 15% | 7.0 days | 0.75 |
+
+| Alternate Route | $200 | 12% | 5.0 days | 0.80 |
+
+| Inventory Reallocation | $50 | 0% | 2.0 days | 0.95 |
+
+
+
+### Realized Penalty Model
+
+- Realized penalty = `penalty_rate_per_day` × `remaining_delay_days` × `order_value_usd`.
+
+- Base `penalty_rate_per_day` = 10% of order value per day (from `SLA_PENALTY_RATE_PER_DAY`).
+
+- `remaining_delay_days` = max(0, actual_delay_days - mitigation_delay_reduction × confidence × effectiveness_multiplier).
+
+### Weekly Budget
+
+- Fixed weekly mitigation budget: **$50,000** (applies to full_system policy only).
+
+### Model Threshold
+
+- Uses optimal threshold from `models/metrics.json` (cost-minimizing on validation).
+
+- Current value: **0.844**.
+
+## Evaluation Methodology
+
+- **Test data**: Chronological split (last 15% of data by order date), no leakage.
+
+- **Weekly batches**: Orders grouped by Monday-start week of `order_datetime`.
+
+- **Realized outcomes**: Actual `late_delivery_risk` (0/1) and `delay_days` from test data.
+
+- **Model predictions**: Calibrated XGBoost probabilities (isotonic regression on validation).
+
+- **Bootstrap CI**: 1000 resamples over weekly batches, 95% percentile CI for net benefit vs no_action.
+
+- **Decision code uses ONLY feature columns + calibrated probability; never reads late_delivery_risk or delay_days.**
+
+## Policies Evaluated
+
+1. **no_action**: No mitigation, full realized penalty for late orders.
+
+2. **always_expedite_flagged**: Expedite every order flagged by model (prob ≥ threshold).
+
+3. **lookup_flagging**: Flag orders whose shipping_mode has TRAIN late rate > 50%, apply fixed expedite.
+
+4. **model_flagging_fixed**: Flag by model, apply fixed expedite (no optimization).
+
+5. **full_system**: Flag by model, run MILP optimizer under weekly budget to select best mix of actions.
+
+6. **oracle**: Knows true labels - **upper bound, NOT DEPLOYABLE**.
+
+## Dominance Check Results
+
+- full_system BEATS all other deployable policies (lower net total cost)
+
+> **Note**: `oracle` is an **UPPER BOUND** (knows true labels) - **NOT DEPLOYABLE**
+
+## Key Caveats
+
+1. **Assumptions are not validated**: Delay reductions, costs, and confidences are literature-based estimates.
+
+2. **Single action per order**: Full system optimizer selects at most one action per order (or none).
+
+3. **No capacity constraints**: Supplier/inventory capacity limits not modeled in backtest.
+
+4. **Perfect execution assumed**: Mitigation actions assumed to execute with estimated cost/delay reduction.
+
+5. **No demand shaping**: Only supply-side mitigations considered.
+
+6. **Weekly budget is fixed**: Does not adapt to batch size or risk level.
+
+7. **Model threshold fixed**: Uses single threshold from validation; not re-optimized per batch.
+
+8. **Bootstrap limitations**: Weekly batches may not be independent (serial correlation possible).
+
+9. **No implementation lag**: Mitigations assumed to take effect immediately.
+
+10. **Sensitivity grid is coarse**: Only 6×3×3 grid; real optima may lie between points.
+
+11. **Oracle is not deployable**: It knows true labels and represents a theoretical ceiling.
+
+12. **Expedite shipping** is modeled as faster freight handling (e.g., ocean→air upgrade) with an assumed delay reduction of 3 days × 0.85 confidence = 2.55 effective days. It is NOT a DataCo shipping-class change.
+
+## Reproducibility
+
+- Run: `python -m eval.benchmark --output reports/backtest_summary.json`
+
+- Requires: trained models in `models/`, test data in `data/processed/test.parquet`.

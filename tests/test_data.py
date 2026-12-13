@@ -274,10 +274,9 @@ def test_compute_delay_days_from_raw_columns(raw_df: pd.DataFrame) -> None:
     assert DELAY_DAYS_COL in df_with_delay.columns
 
     # Check values are computed as actual - scheduled
-    expected_delay = (
-        pd.to_numeric(raw_df[RAW_ACTUAL_SHIPPING_DAYS_COL], errors="coerce")
-        - pd.to_numeric(raw_df[RAW_SCHEDULED_SHIPPING_DAYS_COL], errors="coerce")
-    )
+    expected_delay = pd.to_numeric(
+        raw_df[RAW_ACTUAL_SHIPPING_DAYS_COL], errors="coerce"
+    ) - pd.to_numeric(raw_df[RAW_SCHEDULED_SHIPPING_DAYS_COL], errors="coerce")
     pd.testing.assert_series_equal(
         df_with_delay[DELAY_DAYS_COL].reset_index(drop=True),
         expected_delay.reset_index(drop=True),
