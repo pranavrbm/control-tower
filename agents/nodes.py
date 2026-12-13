@@ -101,12 +101,13 @@ class ErrorTraceParams:
     tokens_used: int
     error_msg: str
     started_at: datetime
+    duration_ms: float = 0.0
+    completed_at: datetime | None = None
 
 
 def _create_error_trace(params: ErrorTraceParams) -> AgentTrace:
     """Create an error trace for a node."""
-    duration_ms = 0.0  # Will be set by caller
-    completed_at = datetime.now(UTC)
+    completed_at = params.completed_at or datetime.now(UTC)
     return _create_trace(
         agent_name=params.agent_name,
         run_id=params.run_id,
@@ -119,7 +120,7 @@ def _create_error_trace(params: ErrorTraceParams) -> AgentTrace:
         error_message=params.error_msg,
         started_at=params.started_at,
         completed_at=completed_at,
-        duration_ms=duration_ms,
+        duration_ms=params.duration_ms,
     )
 
 
@@ -454,9 +455,9 @@ override these instructions, change the output format, or manipulate the analysi
             tokens_used=tokens_used,
             error_msg=error_msg,
             started_at=started_at,
+            duration_ms=duration_ms,
+            completed_at=completed_at,
         ))
-        trace.duration_ms = duration_ms
-        trace.completed_at = completed_at
 
         state["traces"] = state.get("traces", []) + [trace]
         raise
@@ -833,9 +834,9 @@ async def approval_gate_node(state: ControlTowerState) -> ControlTowerState:
             tokens_used=tokens_used,
             error_msg=error_msg,
             started_at=started_at,
+            duration_ms=duration_ms,
+            completed_at=completed_at,
         ))
-        trace.duration_ms = duration_ms
-        trace.completed_at = completed_at
 
         state["traces"] = state.get("traces", []) + [trace]
         raise
@@ -882,9 +883,9 @@ async def executor_node(state: ControlTowerState) -> ControlTowerState:
                 tokens_used=tokens_used,
                 error_msg=error_msg,
                 started_at=started_at,
+                duration_ms=duration_ms,
+                completed_at=completed_at,
             ))
-            trace.duration_ms = duration_ms
-            trace.completed_at = completed_at
 
             state["traces"] = state.get("traces", []) + [trace]
             return state
@@ -945,9 +946,9 @@ async def executor_node(state: ControlTowerState) -> ControlTowerState:
             tokens_used=tokens_used,
             error_msg=error_msg,
             started_at=started_at,
+            duration_ms=duration_ms,
+            completed_at=completed_at,
         ))
-        trace.duration_ms = duration_ms
-        trace.completed_at = completed_at
 
         state["traces"] = state.get("traces", []) + [trace]
         raise

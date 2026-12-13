@@ -18,6 +18,7 @@ from eval.benchmark import run_benchmark
 from events.bus import ControlTowerEvent, InMemoryEventBus, get_event_bus
 from sim.simulator import (
     OrderDisruptionSimulator,
+    RunSimulationParams,
     _load_test_order_indices,
     generate_events,
     run_simulation,
@@ -316,10 +317,12 @@ class TestOrderDisruptionSimulator:
         bus = InMemoryEventBus()
 
         results = await run_simulation(
-            count=2,
-            trigger_workflows=False,
-            use_fake_llm=True,
-            bus=bus,
+            RunSimulationParams(
+                count=2,
+                trigger_workflows=False,
+                use_fake_llm=True,
+                bus=bus,
+            )
         )
 
         assert len(results) == 2

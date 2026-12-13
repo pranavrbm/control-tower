@@ -37,7 +37,7 @@ from api.schemas import (
 from core.config import settings
 from events.bus import ControlTowerEvent, InMemoryEventBus, get_event_bus
 from schemas import ApprovalDecision
-from sim.simulator import run_simulation
+from sim.simulator import RunSimulationParams, run_simulation
 
 log = logging.getLogger(__name__)
 
@@ -449,7 +449,6 @@ async def trigger_simulation(request: SimTriggerRequest) -> SimTriggerResponse:
     """Trigger disruption simulation and optionally run workflows."""
     event_bus = _get_event_bus()
 
-    from sim.simulator import RunSimulationParams
     params = RunSimulationParams(
         count=request.count,
         trigger_workflows=request.trigger_workflows,

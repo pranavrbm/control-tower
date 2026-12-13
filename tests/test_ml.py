@@ -18,6 +18,7 @@ from sklearn.linear_model import LogisticRegression
 from ml.data import FEATURE_COLUMNS, TARGET_COLUMN
 from ml.predict import predict_risk
 from ml.train import (
+    CalibrationPlotParams,
     _IsotonicCalibratedModel,
     _PlattCalibratedModel,
     _XGBoostWrapper,
@@ -186,7 +187,16 @@ class TestCalibration:
         calibrated_model, _, _ = calibrate_probabilities(model, X_val, y_val, X_test, y_test)
 
         output_path = tmp_path / "calibration.png"
-        generate_calibration_plot(calibrated_model, X_val, y_val, X_test, y_test, output_path)
+        generate_calibration_plot(
+            CalibrationPlotParams(
+                calibrated_model=calibrated_model,
+                X_val=X_val,
+                y_val=y_val,
+                X_test=X_test,
+                y_test=y_test,
+                output_path=output_path,
+            )
+        )
 
         assert output_path.exists()
         assert output_path.stat().st_size > 0

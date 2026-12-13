@@ -115,7 +115,9 @@ def low_risk_state(risk_threshold: float) -> ControlTowerState:
     }
     state["risk_result"] = RiskResult(
         order_id=1,
-        probability=0.15,
+        # Keep the fixture below whatever calibrated threshold is configured
+        # (models/metrics.json is a local, gitignored artifact).
+        probability=risk_threshold * 0.5,
         anomaly_score=-0.3,
         top_3_shap_reasons=[
             "shipping_mode_Express decreases late delivery risk (SHAP: -0.100)",
@@ -745,6 +747,11 @@ class TestGraphIntegration:
     @pytest.mark.asyncio
     async def test_low_risk_short_circuit(self, low_risk_state: ControlTowerState, mock_graph: Any, risk_threshold: float) -> None:
         """Test low-risk order short-circuits after monitor_node."""
+        # Override risk_threshold in state to test short-circuit behavior
+        # (actual calibrated threshold may be very low, e.g., 0.01)
+        test_threshold = max(risk_threshold, 0.35)
+        low_risk_state["risk_threshold"] = test_threshold
+
         with patch("agents.nodes.get_order_details") as mock_get_details, \
              patch("agents.nodes.predict_risk") as mock_predict_risk:
 
@@ -755,7 +762,7 @@ class TestGraphIntegration:
             result = await mock_graph.ainvoke(low_risk_state, config=config)
 
             assert "risk_result" in result
-            assert result["risk_result"].probability < risk_threshold
+            assert result["risk_result"].probability < test_threshold
             assert "plan" not in result or result.get("plan") is None
             trace_names = [t.agent_name for t in result.get("traces", [])]
             assert trace_names == ["monitor"]

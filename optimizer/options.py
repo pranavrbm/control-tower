@@ -37,35 +37,31 @@ _DELAY_STATS = load_expected_delay_by_mode()
 # Path to supplier data
 _SUPPLIERS_PARQUET_PATH: Final[str] = "data/processed/suppliers.parquet"
 
-# Cache for supplier data and pool late rate using module-level variables
-_SUPLIER_CACHE: pd.DataFrame | None = None
-_POOL_LATE_RATE_CACHE: float | None = None
-
 
 def _load_suppliers() -> pd.DataFrame:
     """Load supplier data with late_rate column (computed from on_time_rate)."""
-    global _SUPLIER_CACHE
-    if _SUPLIER_CACHE is None:
+    # Use function attribute as cache to avoid global statement
+    if not hasattr(_load_suppliers, "_cache"):
         df = pd.read_parquet(_SUPPLIERS_PARQUET_PATH)
         # Compute late_rate = 1 - on_time_rate if not present
         if "late_rate" not in df.columns:
             df["late_rate"] = 1.0 - df["on_time_rate"]
-        _SUPLIER_CACHE = df
-    return _SUPLIER_CACHE
+        _load_suppliers._cache = df  # type: ignore[attr-defined]
+    return _load_suppliers._cache  # type: ignore[attr-defined]
 
 
 def _get_pool_late_rate() -> float:
     """Compute pool late rate from SCMS suppliers only (supplier_id starts with SUP-SCMS)."""
-    global _POOL_LATE_RATE_CACHE
-    if _POOL_LATE_RATE_CACHE is None:
+    # Use function attribute as cache to avoid global statement
+    if not hasattr(_get_pool_late_rate, "_cache"):
         df = _load_suppliers()
         scms_suppliers = df[df["supplier_id"].str.startswith("SUP-SCMS", na=False)]
         if len(scms_suppliers) > 0:
-            _POOL_LATE_RATE_CACHE = float(scms_suppliers["late_rate"].mean())
+            _get_pool_late_rate._cache = float(scms_suppliers["late_rate"].mean())  # type: ignore[attr-defined]
         else:
             # Fallback if no SCMS suppliers
-            _POOL_LATE_RATE_CACHE = float(df["late_rate"].mean())
-    return _POOL_LATE_RATE_CACHE
+            _get_pool_late_rate._cache = float(df["late_rate"].mean())  # type: ignore[attr-defined]
+    return _get_pool_late_rate._cache  # type: ignore[attr-defined, no-any-return]
 
 
 def _compute_alternate_supplier_delay_reduction(
