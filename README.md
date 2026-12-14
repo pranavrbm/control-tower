@@ -33,7 +33,7 @@ flowchart TD
     %% Runtime Pipeline
     subgraph Runtime[Runtime Pipeline]
         R1[Incoming Order<br/>POST /workflows/run] --> R2[Monitor Agent<br/>predict_risk + SHAP Drivers]
-        R2 -->|Risk >= Threshold (0.844)| R3[Investigator Agent<br/>Hybrid RAG: ChromaDB + BM25 + Rerank]
+        R2 -->|Risk ge Threshold (0.844)| R3[Investigator Agent<br/>Hybrid RAG: ChromaDB + BM25 + Rerank]
         R2 -->|Risk < Threshold| R4[Complete - Auto Close]
         R3 --> R5[Planner Agent<br/>MCP Tools + OR-Tools CP-SAT Optimizer]
         R5 --> R6[HITL Approval Gate<br/>interrupt → POST /approve]
