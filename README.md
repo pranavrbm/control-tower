@@ -24,20 +24,20 @@ Electronic component distributors (like Arrow Electronics) face constant supply 
 flowchart TD
     %% Data Ingestion
     subgraph Ingestion[Data Ingestion & Training]
-        D1[DataCo Shipment Data<br/>USAID SCMS Vendor Data] --> D2[Feature Engineering<br/>ml/data.py]
-        D2 --> D3[XGBoost Training + Isotonic Calibration<br/>MLflow Tracking]
-        D2 --> D4[ChromaDB Vector Index<br/>BM25 Index + Cross-Encoder Reranker]
-        D2 --> D5[Supplier Parquet Index<br/>MCP Server]
+        D1[DataCo Shipment Data] --> D2[Feature Engineering]
+        D2 --> D3[XGBoost Training + Isotonic Calibration + MLflow]
+        D2 --> D4[ChromaDB + BM25 + Cross-Encoder Reranker]
+        D2 --> D5[Supplier Parquet Index + MCP Server]
     end
 
     %% Runtime Pipeline
     subgraph Runtime[Runtime Pipeline]
-        R1[Incoming Order<br/>POST /workflows/run] --> R2[Monitor Agent<br/>predict_risk + SHAP Drivers]
-        R2 -->|"Risk \u2265 Threshold (0.844)"| R3[Investigator Agent<br/>Hybrid RAG: ChromaDB + BM25 + Rerank]
+        R1[Incoming Order: POST /workflows/run] --> R2[Monitor Agent: predict_risk + SHAP]
+        R2 -->|Risk >= Threshold (0.844)| R3[Investigator: Hybrid RAG]
         R2 -->|Risk < Threshold| R4[Complete - Auto Close]
-        R3 --> R5[Planner Agent<br/>MCP Tools + OR-Tools CP-SAT Optimizer]
-        R5 --> R6[HITL Approval Gate<br/>interrupt → POST /approve]
-        R6 -->|Approve| R7[Executor Agent<br/>Simulated Execution + Summary]
+        R3 --> R5[Planner: MCP Tools + OR-Tools CP-SAT]
+        R5 --> R6[HITL Approval Gate: interrupt -> POST /approve]
+        R6 -->|Approve| R7[Executor: Simulated Execution]
         R6 -->|Reject| R8[Close - No Mitigation]
         R6 -->|Request Changes| R5
     end
@@ -56,12 +56,12 @@ flowchart TD
 
     %% Infrastructure
     subgraph Infra[Infrastructure]
-        I1[FastAPI /api/v1<br/>POST /workflows/run, /approve] --> I2[PostgreSQL + SQLAlchemy 2.0<br/>Alembic Migrations]
-        I1 --> I3[RabbitMQ Event Bus<br/>InMemoryEventBus (dev)]
-        I4[Streamlit Dashboard<br/>Port 8501] --> I1
+        I1[FastAPI /api/v1] --> I2[PostgreSQL + SQLAlchemy 2.0 + Alembic]
+        I1 --> I3[RabbitMQ Event Bus / InMemoryEventBus]
+        I4[Streamlit Dashboard Port 8501] --> I1
         I5[Docker Compose] --> I1
         I5 --> I4
-        I6[MCP Server<br/>Supplier Search, Cost Estimation] --> I1
+        I6[MCP Server: Supplier Search + Cost Estimation] --> I1
     end
 
     classDef agent fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px;
