@@ -20,60 +20,63 @@ Electronic component distributors face constant supply chain volatility: port co
 
 ## 🏗️ Architecture
 
-```mermaid
-flowchart TD
-    %% Data Ingestion
-    subgraph Ingestion[Data Ingestion and Training]
-        D1[DataCo Shipment Data] --> D2[Feature Engineering]
-        D2 --> D3[XGBoost Training + Isotonic Calibration + MLflow]
-        D2 --> D4[ChromaDB + BM25 + Cross-Encoder Reranker]
-        D2 --> D5[Supplier Parquet Index + MCP Server]
-    end
+## 🏗️ Architecture
 
-    %% Runtime Pipeline
-    subgraph Runtime[Runtime Pipeline]
-        R1[Incoming Order] --> R2[Monitor Agent: predict_risk + SHAP]
-        R2 -->|Risk ge Threshold| R3[Investigator: Hybrid RAG]
-        R2 -->|Risk lt Threshold| R4[Complete - Auto Close]
-        R3 --> R5[Planner: MCP Tools + OR-Tools CP-SAT]
-        R5 --> R6[HITL Approval Gate: interrupt to POST /approve]
-        R6 -->|Approve| R7[Executor: Simulated Execution]
-        R6 -->|Reject| R8[Close - No Mitigation]
-        R6 -->|Request Changes| R5
-    end
-
-    %% Observability
-    subgraph Observability[Observability and Tracing]
-        O1[Langfuse v4 Tracing] -.-> R2
-        O1 -.-> R3
-        O1 -.-> R5
-        O1 -.-> R6
-        O1 -.-> R7
-        O2[MLflow Experiment Tracking] -.-> D3
-        O3[Structured JSON Logs + Correlation IDs] -.-> Runtime
-        O4[Streamlit Dashboard] -.-> R1
-    end
-
-    %% Infrastructure
-    subgraph Infra[Infrastructure]
-        I1[FastAPI] --> I2[PostgreSQL + SQLAlchemy + Alembic]
-        I1 --> I3[RabbitMQ Event Bus / InMemoryEventBus]
-        I4[Streamlit Dashboard Port 8501] --> I1
-        I5[Docker Compose] --> I1
-        I5 --> I4
-        I6[MCP Server: Supplier Search + Cost Estimation] --> I1
-    end
-
-    classDef agent fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px;
-    classDef data fill:#e3f2fd,stroke:#1565c0,stroke-width:2px;
-    classDef obs fill:#fff3e0,stroke:#ef6c00,stroke-width:2px;
-    classDef infra fill:#fce4ec,stroke:#c2185b,stroke-width:2px;
-
-    class R2,R3,R5,R6,R7 agent;
-    class D1,D2,D3,D4,D5 data;
-    class O1,O2,O3,O4 obs;
-    class I1,I2,I3,I4,I5,I6 infra;
 ```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                        DATA INGESTION & TRAINING                            │
+├─────────────────────────────────────────────────────────────────────────────┤
+│  DataCo Shipment Data ──► Feature Engineering ──► XGBoost + Iso Cal + MLflow│
+│                                    │                                        │
+│                                    ├─► ChromaDB + BM25 + Cross-Encoder      │
+│                                    │                                        │
+│                                    └─► Supplier Parquet Index + MCP Server  │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                    │
+                                    ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                           RUNTIME PIPELINE                                   │
+├─────────────────────────────────────────────────────────────────────────────┤
+│  Incoming Order ──► Monitor Agent (predict_risk + SHAP)                     │
+│        │                                                                     │
+│        ├─ Risk >= Threshold ──► Investigator: Hybrid RAG                    │
+│        │                     (ChromaDB + BM25 + Cross-Encoder)              │
+│        │                                        │                           │
+│        │                     Planner: MCP Tools + OR-Tools CP-SAT          │
+│        │                                        │                           │
+│        │                     HITL Approval Gate (interrupt → POST /approve) │
+│        │                     ├─ Approve  ──► Executor: Simulated Execution │
+│        │                     ├─ Reject   ──► Close - No Mitigation         │
+│        │                     └─ Request Changes ──► Planner                │
+│        │                                                                     │
+│        └─ Risk < Threshold ──► Complete - Auto Close                       │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                    │
+                                    ▼
+        ┌─────────────────────────────────────────────────────────────────┐
+        │                     OBSERVABILITY & TRACING                      │
+        ├─────────────────────────────────────────────────────────────────┤
+        │  Langfuse v4 Tracing ──► All agents                             │
+        │  MLflow Experiment Tracking                                      │
+        │  Structured JSON Logs + Correlation IDs                          │
+        │  Streamlit Dashboard                                             │
+        └─────────────────────────────────────────────────────────────────┘
+                                    │
+                                    ▼
+        ┌─────────────────────────────────────────────────────────────────┐
+        │                         INFRASTRUCTURE                           │
+        ├─────────────────────────────────────────────────────────────────┤
+        │  FastAPI ──► PostgreSQL + SQLAlchemy + Alembic                  │
+        │        ──► RabbitMQ Event Bus / InMemoryEventBus (dev)          │
+        │        ──► Streamlit Dashboard (Port 8501)                      │
+        │        ──► Docker Compose                                        │
+        │        ──► MCP Server: Supplier Search + Cost Estimation        │
+        └─────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## ✨ Key Features
 
 ---
 
