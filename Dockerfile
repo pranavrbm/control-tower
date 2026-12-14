@@ -15,8 +15,8 @@ ENV UV_CONCURRENT_DOWNLOADS=4
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-install-project --no-dev
 
-# Copy application source code
-COPY src/control_tower/ ./control_tower/
+# Copy application source code (preserve src layout for setuptools)
+COPY src/ ./src/
 COPY src/control_tower/prompts ./prompts/
 
 # Install the project
@@ -39,7 +39,7 @@ WORKDIR /app
 COPY --from=builder /app/.venv ./.venv
 
 # Copy application source code
-COPY --from=builder /app/control_tower ./control_tower
+COPY --from=builder /app/src ./src
 COPY --from=builder /app/prompts ./prompts
 
 # Create data, models, and reports directories for volume mounts
