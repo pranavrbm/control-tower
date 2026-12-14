@@ -23,7 +23,7 @@ Electronic component distributors (like Arrow Electronics) face constant supply 
 ```mermaid
 flowchart TD
     %% Data Ingestion
-    subgraph Ingestion[Data Ingestion & Training]
+    subgraph Ingestion[Data Ingestion and Training]
         D1[DataCo Shipment Data] --> D2[Feature Engineering]
         D2 --> D3[XGBoost Training + Isotonic Calibration + MLflow]
         D2 --> D4[ChromaDB + BM25 + Cross-Encoder Reranker]
@@ -32,18 +32,18 @@ flowchart TD
 
     %% Runtime Pipeline
     subgraph Runtime[Runtime Pipeline]
-        R1[Incoming Order: POST /workflows/run] --> R2[Monitor Agent: predict_risk + SHAP]
-        R2 -->|Risk >= Threshold (0.844)| R3[Investigator: Hybrid RAG]
-        R2 -->|Risk < Threshold| R4[Complete - Auto Close]
+        R1[Incoming Order] --> R2[Monitor Agent: predict_risk + SHAP]
+        R2 -->|Risk ge Threshold| R3[Investigator: Hybrid RAG]
+        R2 -->|Risk lt Threshold| R4[Complete - Auto Close]
         R3 --> R5[Planner: MCP Tools + OR-Tools CP-SAT]
-        R5 --> R6[HITL Approval Gate: interrupt -> POST /approve]
+        R5 --> R6[HITL Approval Gate: interrupt to POST /approve]
         R6 -->|Approve| R7[Executor: Simulated Execution]
         R6 -->|Reject| R8[Close - No Mitigation]
         R6 -->|Request Changes| R5
     end
 
     %% Observability
-    subgraph Observability[Observability & Tracing]
+    subgraph Observability[Observability and Tracing]
         O1[Langfuse v4 Tracing] -.-> R2
         O1 -.-> R3
         O1 -.-> R5
@@ -56,7 +56,7 @@ flowchart TD
 
     %% Infrastructure
     subgraph Infra[Infrastructure]
-        I1[FastAPI /api/v1] --> I2[PostgreSQL + SQLAlchemy 2.0 + Alembic]
+        I1[FastAPI] --> I2[PostgreSQL + SQLAlchemy + Alembic]
         I1 --> I3[RabbitMQ Event Bus / InMemoryEventBus]
         I4[Streamlit Dashboard Port 8501] --> I1
         I5[Docker Compose] --> I1
