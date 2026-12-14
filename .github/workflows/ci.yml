@@ -110,6 +110,22 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Create minimal .env for CI
+        run: |
+          cat > .env << 'EOF'
+          LLM_PROVIDER=gemini
+          GEMINI_API_KEY=test_key
+          GROQ_API_KEY=test_key
+          LANGFUSE_PUBLIC_KEY=test_key
+          LANGFUSE_SECRET_KEY=test_key
+          LANGFUSE_HOST=https://cloud.langfuse.com
+          DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/control_tower
+          RABBITMQ_URL=amqp://guest:guest@localhost:5672/
+          LLM_CACHE_DIR=.llm_cache
+          LLM_TIMEOUT_SECONDS=30
+          LLM_MAX_RETRIES=3
+          EOF
+
       - name: Validate docker-compose config
         run: docker compose config --quiet
 

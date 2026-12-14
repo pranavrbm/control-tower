@@ -49,4 +49,4 @@ RUN mkdir -p /app/data /app/models /app/reports
 EXPOSE 8000 8501
 
 # Default command runs the FastAPI server
-CMD ["uvicorn", "control_tower.api.main:main", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "control_tower.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
