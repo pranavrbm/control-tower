@@ -18,7 +18,7 @@ Electronic component distributors face constant supply chain volatility: port co
 
 ---
 
-## 🏗️ Architecture
+
 
 ## 🏗️ Architecture
 
@@ -73,10 +73,6 @@ Electronic component distributors face constant supply chain volatility: port co
         │        ──► MCP Server: Supplier Search + Cost Estimation        │
         └─────────────────────────────────────────────────────────────────┘
 ```
-
----
-
-## ✨ Key Features
 
 ---
 
