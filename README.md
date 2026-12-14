@@ -6,7 +6,7 @@
 
 ## 🎯 Problem Statement
 
-Electronic component distributors (like Arrow Electronics) face constant supply chain volatility: port congestion, supplier outages, carrier delays, and customs holds. Traditional reactive monitoring fails to:
+Electronic component distributors face constant supply chain volatility: port congestion, supplier outages, carrier delays, and customs holds. Traditional reactive monitoring fails to:
 
 1. **Predict** late deliveries before they happen
 2. **Explain** *why* a shipment is at risk (beyond raw feature importance)
@@ -75,85 +75,42 @@ flowchart TD
     class I1,I2,I3,I4,I5,I6 infra;
 ```
 
-### Pipeline Overview
+---
 
-| Stage | Technology | Purpose | Status |
-|-------|------------|---------|--------|
-| **Risk Scoring** | XGBoost + Isotonic Calibration + SHAP | Predict late delivery probability; top-3 SHAP drivers | ✅ Built |
-| **Root-Cause Synthesis** | ChromaDB + BM25 + Cross-Encoder Reranker (ms-marco-MiniLM-L-6-v2) | Hybrid retrieval of disruption news; LLM synthesis | ✅ Built |
-| **Mitigation Planning** | OR-Tools CP-SAT optimizer | Cost-optimal alternative sourcing under budget/capacity constraints | ✅ Built |
-| **Agent Orchestration** | LangGraph (Monitor → Investigator → Planner → HITL → Executor) | Stateful, checkpointed, interruptible workflow | ✅ Built |
-| **Human-in-the-Loop** | LangGraph `interrupt` + FastAPI `/approve` | Approve / Reject / Request Changes with audit trail | ✅ Built |
-| **Observability** | Langfuse v4 + MLflow | Full trace spans, token counts, latency, experiment history | ✅ Built |
-| **API & UI** | FastAPI + Streamlit | REST endpoints, real-time dashboard, event streaming | ✅ Built |
-| **MCP Tools** | FastMCP (Supplier Search, Cost Estimation, News Search) | Standardized tool interface for agents | ✅ Built |
+## ✨ Key Features
 
-### Pipeline Overview
+| Component | Technology | Status |
+|-----------|------------|--------|
+| **Risk Scoring** | XGBoost + Isotonic Calibration + SHAP | ✅ Built |
+| **Root-Cause Synthesis** | ChromaDB + BM25 + Cross-Encoder Reranker | ✅ Built |
+| **Mitigation Planning** | OR-Tools CP-SAT Optimizer | ✅ Built |
+| **Agent Orchestration** | LangGraph (Monitor → Investigator → Planner → HITL → Executor) | ✅ Built |
+| **Human-in-the-Loop** | LangGraph `interrupt` + FastAPI `/approve` | ✅ Built |
+| **Observability** | Langfuse v4 + MLflow | ✅ Built |
+| **API & UI** | FastAPI + Streamlit | ✅ Built |
+| **MCP Tools** | FastMCP (Supplier Search, Cost Estimation, News Search) | ✅ Built |
 
-| Stage | Technology | Purpose | Status |
-|-------|------------|---------|--------|
-| **Risk Scoring** | XGBoost + SHAP | Predict late delivery probability; top-3 SHAP drivers | [BUILT] |
-| **Root-Cause Synthesis** | ChromaDB + BM25 (cross-encoder reranker: [PLANNED]) | Hybrid retrieval of disruption news; LLM synthesis | [BUILT] |
-| **Mitigation Planning** | OR-Tools CP-SAT optimizer | Cost-optimal alternative sourcing under budget/capacity constraints | [BUILT] |
-| **Agent Orchestration** | LangGraph (Monitor → Investigator → Planner → HITL → Executor) | Stateful, checkpointed, interruptible workflow | [BUILT] |
-| **Human-in-the-Loop** | LangGraph `interrupt` + FastAPI `/approve` | Approve / Reject / Request Changes with audit trail | [BUILT] |
-| **Observability** | Langfuse v4 + MLflow | Full trace spans, token counts, latency, experiment history | [BUILT] |
-| **API & UI** | FastAPI + Streamlit | REST endpoints, real-time dashboard, event streaming | [BUILT] |
+> **Detailed architecture docs:** [Architecture Guide](docs/architecture.md)
 
 ---
 
-## 📊 Offline Benchmark Results (Production Backtest)
+## 📊 Offline Benchmark Results
 
-**Dataset**: 27,079 orders from the chronological test split (last 15% by order date), grouped into 28 weekly batches.
+**Dataset:** 27,079 orders (chronological test split), grouped into 28 weekly batches.
 
-**Assumptions**: Weekly budget $50,000; SLA penalty rate 10% of order value per day; action effectiveness 1.0×; fixed-fee multiplier 1.0×.
+| Policy | Net Cost (USD) | Orders Mitigated | Net Benefit vs No Action |
+|--------|----------------|------------------|--------------------------|
+| **No Action** (baseline) | $570,024 | 0 | — |
+| **Always Expedite** | $5,400,246 | 27,079 | -$142,088 |
+| **Lookup Flagging** | $2,156,409 | 9,511 | -$46,732 |
+| **Model Flag + Fixed Expedite** | $1,445,937 | 5,025 | -$25,816 |
+| **Full System (optimizer)** | **$564,164** | **134** | **+$166.23** |
+| **Optimizer All Orders** | $538,264 | 1,505 | +$906.66 |
+| **Oracle** (upper bound) | $515,814 | 1,056 | +$1,556 |
 
-| Policy | Total Mitigation Cost (USD) | Total Realized Penalty (USD) | **Total Net Cost (USD)** | Orders Flagged | Orders Mitigated | Recall | False Alert Rate | Net Benefit vs No Action (USD) | 95% CI |
-|--------|----------------------------|------------------------------|--------------------------|----------------|------------------|--------|------------------|--------------------------------|--------|
-| **No Action** (baseline) | $0.00 | $570,023.62 | **$570,023.62** | 0 | 0 | 0.000 | 0.000 | — | — |
-| **Always Expedite** (naive) | $5,354,186.81 | $46,059.44 | **$5,400,246.25** | 27,079 | 27,079 | 1.000 | 1.000 | -$142,088.09 | [-$162,635.31, -$119,331.94] |
-| **Lookup Flagging** (shipping mode) | $1,876,549.94 | $279,859.34 | **$2,156,409.27** | 9,511 | 9,511 | 0.539 | 0.121 | -$46,731.96 | [-$53,539.72, -$38,963.26] |
-| **Model Flag + Fixed Expedite** | $987,439.55 | $458,497.41 | **$1,445,936.95** | 5,025 | 5,025 | 0.318 | 0.024 | -$25,816.25 | [-$29,727.96, -$21,395.37] |
-| **Full System (optimizer)** | **$6,700.00** | **$557,463.73** | **$564,163.73** | 5,025 | **134** | 0.318 | 0.024 | **+$166.23** | **[$9.95, $457.96]** |
-| **Optimizer All Orders** (no flag gate) | $75,250.00 | $463,014.04 | $538,264.04 | 27,079 | 1,505 | 1.000 | 1.000 | +$906.66 | [$167.30, $2,230.76] |
-| **Oracle** (upper bound, NOT DEPLOYABLE) | $52,800.00 | $463,014.04 | $515,814.04 | 14,898 | 1,056 | 1.000 | 0.000 | +$1,556.45 | [$503.01, $3,431.59] |
+> **Headline:** Full System achieves **+$166.23** net benefit vs. no action (95% CI: $9.95 to $457.96), mitigating only **134 of 5,025 flagged orders**.
 
-> **Headline Result**: The **Full System (OR-Tools CP-SAT optimizer)** achieves a net benefit of **$166.23** vs. no action (95% CI: $9.95 to $457.96) at the base 10% penalty rate, beating all deployable baselines. It mitigates only **134 of 5,025 flagged orders**, avoiding wasteful expedite spend. **Optimizer All Orders** (no flag gate) achieves higher net benefit (+$906.66) but with 1.000 false alert rate since it has no flag gate.
-
-**Break-even penalty rate** (where full_system first beats no_action):
-- At effectiveness=1.0, fixed-fee multiplier=1.0: **0.10** (10% of order value per day)
-- At effectiveness=1.0, fixed-fee multiplier=0.25: **0.05** (5%)
-- At effectiveness=0.5, fixed-fee multiplier=1.0: **0.10** (10%)
-- Full range: **0.05–0.10** depending on effectiveness and fixed-fee assumptions. See `docs/results/break_even.png`.
-
-**Dominance**: `full_system` BEATS all other deployable policies (lower net total cost). **Best deployable policy: full_system** (net cost: $564,163.73). `oracle` is an upper bound (knows true labels) and is NOT DEPLOYABLE.
-
-### Model Performance
-- **Model AUC (test)**: 0.7621
-- **Shipping-Mode Lookup AUC (test)**: 0.7092
-- **Calibrated risk threshold** (from `models/metrics.json`): **0.844**
-- **TRAIN Late Rates by Shipping Mode** (lookup threshold 50%):
-  - First Class: 95.6%
-  - Second Class: 77.0%
-  - Same Day: 43.8%
-  - Standard Class: 38.1%
-
----
-
-## 📁 Key Artifacts (in `docs/results/`)
-
-| File | Description |
-|:-----|-------------|
-| `backtest_table.md` | Full policy comparison table (Markdown) |
-| `backtest_summary.json` | Complete JSON with all metrics, bootstrap CIs, sensitivity grid, weekly breakdown |
-| `calibration.png` | Isotonic calibration curve (reliability diagram) |
-| `cost_curve.png` | Cost vs. threshold trade-off curve |
-| `break_even.png` | Break-even penalty rate by effectiveness × fixed-fee multiplier |
-| `cost_breakdown.png` | Stacked mitigation cost vs. realized penalty by policy |
-| `net_cost_comparison.png` | Net total cost comparison across policies |
-| `recall_vs_far.png` | Recall vs. False Alert Rate (ROC-style) |
-| `sensitivity_heatmap.png` | Best policy by penalty rate × effectiveness × fixed-fee |
-| `weekly_cost_trend.png` | Weekly net cost trend for each policy |
+> **Detailed benchmark results:** [Benchmark Report](docs/results/backtest_table.md) | [Full JSON](docs/results/backtest_summary.json)
 
 ---
 
@@ -167,23 +124,21 @@ flowchart TD
 - RabbitMQ 3.12+ (or use Docker Compose)
 - LLM API keys (Gemini or Groq) — *or use `use_fake_llm=true` for testing*
 
----
-
-### Option A: Local Development with `uv`
+### Option A: Local Development
 
 ```bash
 # Clone & enter
 git clone <repo-url> && cd control-tower
 
-# Install dependencies (including dev tools)
+# Install dependencies
 uv sync --dev
 
 # Install pre-commit hooks
 uv run pre-commit install
 
-# Copy environment template and fill in your keys
+# Configure environment
 cp .env.example .env
-# Edit .env with your LLM_PROVIDER, GEMINI_API_KEY/GROQ_API_KEY, LANGFUSE_*, DATABASE_URL, RABBITMQ_URL
+# Edit .env with your keys: LLM_PROVIDER, GEMINI_API_KEY/GROQ_API_KEY, LANGFUSE_*, DATABASE_URL, RABBITMQ_URL
 
 # Run linting & type checks
 uv run ruff check .
@@ -193,26 +148,11 @@ uv run mypy .
 uv run pytest tests/test_scaffold.py tests/test_api.py tests/test_sim_events_eval.py -v
 
 # Start API server (port 8000)
-uv run uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload
+uv run uvicorn control_tower.api.main:app --host 0.0.0.0 --port 8000 --reload
 
 # In another terminal: start Streamlit dashboard (port 8501)
-uv run streamlit run dashboard/app.py --server.port 8501 --server.address 0.0.0.0
+uv run streamlit run src/control_tower/dashboard/app.py --server.port 8501 --server.address 0.0.0.0
 ```
-
-#### CLI Demos
-
-```bash
-# Run full agent graph demo (mocked)
-uv run python -m agents.graph
-
-# Run disruption simulator
-uv run python -m sim.simulator
-
-# Run offline evaluation benchmark (full backtest)
-uv run python -m eval.benchmark --output reports/backtest_summary.json
-```
-
----
 
 ### Option B: Docker Compose (Production-Style)
 
@@ -232,90 +172,22 @@ docker compose logs -f dashboard
 docker compose down
 ```
 
-**Services:**
-
-| Service | Port | Command | Health Check |
-|:-------:|:----:|---------|--------------|
-| `api` | 8000 | `uvicorn api.main:app --host 0.0.0.0 --port 8000` | `GET /health` |
-| `dashboard` | 8501 | `streamlit run dashboard/app.py --server.port 8501 --server.address 0.0.0.0` | Depends on `api:service_healthy` |
-
-**Volumes:**
-
-| Host Path | Container Path | Purpose |
-|:----------|:--------------:|---------|
-| `./data` | `/app/data` | Shipment CSVs, processed data |
-| `./models` | `/app/models` | XGBoost model, preprocessor, isolation forest |
-
 ---
 
-## ⚙️ Configuration
+## 📚 Documentation
 
-Copy `.env.example` to `.env` and set:
-
-| Variable | Required | Default | Description |
-|----------|:--------:|:-------:|-------------|
-| `LLM_PROVIDER` | Yes | `gemini` | `gemini` or `groq` |
-| `GEMINI_API_KEY` | If Gemini | — | Google AI Studio key |
-| `GROQ_API_KEY` | If Groq | — | Groq Cloud key |
-| `LANGFUSE_PUBLIC_KEY` | No | — | Langfuse project public key |
-| `LANGFUSE_SECRET_KEY` | No | — | Langfuse project secret key |
-| `LANGFUSE_HOST` | No | `https://cloud.langfuse.com` | Self-hosted Langfuse URL |
-| `DATABASE_URL` | Yes | `postgresql+asyncpg://...` | PostgreSQL async connection string |
-| `RABBITMQ_URL` | Yes | `amqp://guest:guest@localhost:5672/` | RabbitMQ connection URL |
-| `LLM_CACHE_DIR` | No | `.llm_cache` | Disk cache directory for LLM responses |
-| `LLM_TIMEOUT_SECONDS` | No | `30` | LLM API call timeout |
-| `LLM_MAX_RETRIES` | No | `3` | Max retries for transient LLM errors |
-
----
-
-## 📡 API Endpoints Reference
-
-All endpoints are mounted at **root `/`** (no `/api/v1` prefix; versioning planned for future).
-
-| Method | Endpoint | Description | Request Body | Response |
-|--------|----------|-------------|--------------|----------|
-| `GET` | `/health` | Service health, active workflows, Langfuse status | — | `HealthResponse` |
-| `POST` | `/workflows/run` | Start new workflow for an order | `WorkflowRunRequest` | `WorkflowRunResponse` |
-| `GET` | `/workflows` | List workflows (filter by `?status=`) | — | `list[WorkflowSummary]` |
-| `GET` | `/workflows/{thread_id}` | Get full workflow detail + traces | — | `WorkflowDetailResponse` |
-| `POST` | `/workflows/{thread_id}/approve` | Approve / Reject / Request Changes | `ApprovalRequest` | `ApprovalResponse` |
-| `POST` | `/sim/trigger` | Run disruption simulator | `SimTriggerRequest` | `SimTriggerResponse` |
-| `GET` | `/events` | Recent event bus history (`?limit=50`) | — | `EventResponse` |
-| `GET` | `/scenarios` | List available disruption scenarios | — | `list[ScenarioSummary]` |
-| `POST` | `/scenarios/run` | Run a what-if scenario | `ScenarioRunRequest` | `ScenarioRunResponse` |
-
-### Example: Run Workflow
-
-```bash
-curl -X POST http://localhost:8000/workflows/run \
-  -H "Content-Type: application/json" \
-  -d '{"order_id": "0", "max_budget_usd": 15000, "use_fake_llm": true}'
-```
-
-```json
-{
-  "thread_id": "wf-a1b2c3d4e5f6",
-  "status": "awaiting_approval",
-  "risk_result": {
-    "order_id": 0,
-    "probability": 0.85,
-    "anomaly_score": -1.2,
-    "top_3_shap_reasons": [...]
-  },
-  "plan": { "plan_id": "...", "status": "pending_approval", ... },
-  "root_cause_summary": "Port congestion in Shanghai...",
-  "interrupt_payload": { "plan": { ... } },
-  "traces": [...]
-}
-```
-
-### Example: Approve Workflow
-
-```bash
-curl -X POST http://localhost:8000/workflows/wf-a1b2c3d4e5f6/approve \
-  -H "Content-Type: application/json" \
-  -d '{"decision": "approve", "decided_by": "Jane Operator", "comments": "Cost-benefit favorable"}'
-```
+| Topic | Link |
+|-------|------|
+| **Architecture** | [Architecture Guide](docs/architecture.md) |
+| **API Reference** | [API Docs](docs/api.md) |
+| **ML Pipeline** | [ML Pipeline](docs/ml-pipeline.md) |
+| **RAG System** | [RAG System](docs/rag.md) |
+| **Optimizer** | [Optimizer](docs/optimizer.md) |
+| **Agents & LangGraph** | [Agents](docs/agents.md) |
+| **Benchmark Results** | [Benchmark Report](docs/results/backtest_table.md) |
+| **Configuration** | [Config Guide](docs/config.md) |
+| **Data Sources** | [Data Sources](docs/data-sources.md) |
+| **Development Guide** | [Development](docs/development.md) |
 
 ---
 
@@ -328,18 +200,18 @@ make format            # ruff format + ruff check --fix
 
 # Testing
 make test              # Full test suite with coverage
-uv run pytest tests/test_scaffold.py tests/test_llm_and_schemas.py tests/test_optimizer.py tests/test_agents.py tests/test_api.py tests/test_sim_events_eval.py -v  # Fast CI subset
+uv run pytest tests/test_scaffold.py tests/test_api.py tests/test_sim_events_eval.py -v  # Fast CI subset
 
 # CLI Demos
-uv run python -m agents.graph        # Full LangGraph workflow demo (mocked LLM)
-uv run python -m sim.simulator       # Disruption simulator demo
-uv run python -m eval.benchmark      # Offline evaluation benchmark (full backtest)
+uv run python -m control_tower.agents.graph        # Full LangGraph workflow demo (mocked LLM)
+uv run python -m control_tower.sim.simulator       # Disruption simulator demo
+uv run python -m control_tower.eval.benchmark      # Offline evaluation benchmark
 
 # Data & ML Pipeline
 make data-check        # Verify raw data file exists
 make prepare           # Run data preprocessing (ml.data)
 make train             # Run ML training (ml.train)
-make index             # Run RAG ingestion + supplier index (rag.ingest)
+make index             # Run RAG ingestion + supplier index
 
 # Database (Alembic)
 make db-upgrade        # Apply migrations
@@ -362,32 +234,34 @@ make clean             # Remove caches, build artifacts
 
 ```
 control-tower/
-├── core/               # Shared utilities: config, logging, LLM client, cache
-├── schemas/            # Pydantic models for API, events, database, agents
-├── ml/                 # XGBoost training, inference, MLflow integration
-├── rag/                # Hybrid RAG: ingest, retrieve (BM25 + Dense + Rerank)
-├── mcp_servers/        # FastMCP tools: supplier search, cost estimation
-├── optimizer/          # OR-Tools CP-SAT mitigation optimizer
-├── agents/             # LangGraph nodes, state, graph, HITL approval gate
-├── sim/                # Disruption simulator, scenario generation
-├── events/             # RabbitMQ + InMemory event bus, ControlTowerEvent
-├── api/                # FastAPI routes, schemas, middleware, error handling
-├── dashboard/          # Streamlit operator dashboard (KPIs, approval queue, traces)
-├── eval/               # Offline benchmark: policies, metrics, JSON reports
-├── prompts/            # Markdown prompt templates (version-controlled)
-├── tests/              # Unit + integration tests (pytest, mocks, FakeLLM)
-├── data/               # Raw/processed data (gitignored)
-├── models/             # Trained models, preprocessors (gitignored)
-├── reports/            # Generated eval reports, SHAP plots (gitignored)
-├── mlruns/             # MLflow tracking (gitignored)
-├── .github/workflows/  # CI/CD pipelines
-├── Dockerfile          # Multi-stage uv build
-├── docker-compose.yml  # API + Dashboard services
-├── pyproject.toml      # Project metadata, deps, tool config
-├── uv.lock             # Locked dependencies
-├── Makefile            # Developer shortcuts
-├── .env.example        # Environment template
-└── README.md           # This file
+├── src/control_tower/       # Main package
+│   ├── core/               # Shared utilities: config, logging, LLM client, cache
+│   ├── schemas/            # Pydantic models for API, events, database, agents
+│   ├── ml/                 # XGBoost training, inference, MLflow integration
+│   ├── rag/                # Hybrid RAG: ingest, retrieve (BM25 + Dense + Rerank)
+│   ├── mcp_servers/        # FastMCP tools: supplier search, cost estimation
+│   ├── optimizer/          # OR-Tools CP-SAT mitigation optimizer
+│   ├── agents/             # LangGraph nodes, state, graph, HITL approval gate
+│   ├── sim/                # Disruption simulator, scenario generation
+│   ├── events/             # RabbitMQ + InMemory event bus, ControlTowerEvent
+│   ├── api/                # FastAPI routes, schemas, middleware, error handling
+│   ├── dashboard/          # Streamlit operator dashboard
+│   ├── eval/               # Offline benchmark: policies, metrics, JSON reports
+│   └── prompts/            # Markdown prompt templates (version-controlled)
+├── tests/                   # Unit + integration tests (pytest, mocks, FakeLLM)
+├── data/                    # Raw/processed data (gitignored)
+├── models/                  # Trained models, preprocessors (gitignored)
+├── reports/                 # Generated eval reports, SHAP plots (gitignored)
+├── docs/                    # Documentation
+├── mlruns/                  # MLflow tracking (gitignored)
+├── .github/workflows/       # CI/CD pipelines
+├── Dockerfile              # Multi-stage uv build
+├── docker-compose.yml      # API + Dashboard services
+├── pyproject.toml          # Project metadata, deps, tool config
+├── uv.lock                 # Locked dependencies
+├── Makefile                # Developer shortcuts
+├── .env.example            # Environment template
+└── README.md               # This file
 ```
 
 ---
@@ -400,8 +274,8 @@ control-tower/
 - **No external data/files required** for CI test suite
 - **Coverage target**: ≥80% on core modules (`core/`, `schemas/`, `optimizer/`, `agents/`)
 
-Run the CI subset locally:
 ```bash
+# Run CI subset locally
 uv run pytest tests/test_scaffold.py tests/test_llm_and_schemas.py tests/test_optimizer.py tests/test_agents.py tests/test_api.py tests/test_sim_events_eval.py -v
 ```
 
@@ -421,15 +295,15 @@ uv run pytest tests/test_scaffold.py tests/test_llm_and_schemas.py tests/test_op
 ## ⚠️ Data Sources & Assumptions (Critical for Interpretation)
 
 | Component | Source | Nature |
-|:----------|:-------|:-------|
-| **Order Data (DataCo)** | `DataCoSupplyChainDataset.csv` (Kaggle) | **Real retail orders used as a proxy** for electronic component shipments |
-| **Vendor Statistics (USAID SCMS)** | `SCMS_Delivery_History_Dataset.csv` | **Real pharmaceutical vendor statistics used only as a vendor-reliability proxy** (on-time rates, lead times, cost multipliers) |
-| **Disruption News** | `rag/ingest.py::generate_synthetic_news()` | **Hand-written simulated scenarios** (53 events, placeholder URLs `simulated://scenario/N`); no live news feed built |
-| **Costs, Penalties, Budgets, Stock Availability, Action Effects** | `optimizer/assumptions.py`, `optimizer/options.py` | **Assumptions, not observed facts** — illustrative assumptions with no source, not calibrated to real operations |
-| **Executor Agent** | `agents/nodes.py::executor_node()` | **Simulated** — marks plan `EXECUTED`, writes summary; no real dispatch integration |
-| **Workflow State** | `agents/state.py`, in-memory `_workflows` dict | **In memory only** — not persisted to PostgreSQL (PostgreSQL schema exists but not wired for workflow persistence) |
+|-----------|--------|--------|
+| **Order Data (DataCo)** | `DataCoSupplyChainDataset.csv` (Kaggle) | Real retail orders used as proxy for electronic component shipments |
+| **Vendor Statistics (USAID SCMS)** | `SCMS_Delivery_History_Dataset.csv` | Real pharmaceutical vendor statistics used as vendor-reliability proxy |
+| **Disruption News** | `rag/ingest.py::generate_synthetic_news()` | Hand-written simulated scenarios (53 events); no live news feed |
+| **Costs, Penalties, Budgets** | `optimizer/assumptions.py`, `optimizer/options.py` | **Assumptions, not observed facts** — illustrative, not calibrated |
+| **Executor Agent** | `agents/nodes.py::executor_node()` | **Simulated** — marks plan `EXECUTED`; no real dispatch |
+| **Workflow State** | `agents/state.py`, in-memory `_workflows` dict | **In memory only** — not persisted to PostgreSQL |
 
-> **Before production use**: Calibrate all assumptions in `optimizer/assumptions.py` with real operational data (SLA penalty rates, actual expedite costs, measured delay reductions, supplier capacities, stock availability).
+> **Before production use:** Calibrate all assumptions in `optimizer/assumptions.py` with real operational data (SLA penalty rates, actual expedite costs, measured delay reductions, supplier capacities, stock availability).
 
 ---
 
