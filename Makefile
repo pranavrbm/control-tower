@@ -39,15 +39,15 @@ format:
 
 # Testing
 test:
-	uv run pytest --cov=core --cov=schemas --cov=ml --cov=rag --cov=optimizer --cov=agents --cov=sim --cov=events --cov=api --cov=dashboard --cov=eval -v
+	uv run pytest --cov=control_tower -v
 
 # Run API server
 run-api:
-	uv run uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload
+	uv run uvicorn control_tower.api.main:app --host 0.0.0.0 --port 8000 --reload
 
 # Run Streamlit dashboard
 run-ui:
-	uv run streamlit run dashboard/app.py --server.port 8501 --server.address 0.0.0.0
+	uv run streamlit run src/control_tower/dashboard/app.py --server.port 8501 --server.address 0.0.0.0
 
 # Run all checks
 check: lint test
@@ -91,15 +91,15 @@ data-check:
 # ML Pipeline targets
 prepare: data-check
 	@echo "Running data preprocessing pipeline..."
-	uv run python -m ml.data
+	uv run python -m control_tower.ml.data
 
 train:
 	@echo "Running ML training pipeline..."
-	uv run python -m ml.train
+	uv run python -m control_tower.ml.train
 
 index:
 	@echo "Running RAG ingestion pipeline..."
-	uv run python -m rag.ingest
+	uv run python -m control_tower.rag.ingest
 
 # Docker Compose targets
 up:

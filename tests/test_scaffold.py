@@ -3,35 +3,35 @@
 import tomllib
 from pathlib import Path
 
-import agents
-import api
-import core
-import dashboard
-import eval
-import events
-import ml
-import optimizer
-import prompts
-import rag
-import schemas
-import sim
+import control_tower.agents
+import control_tower.api
+import control_tower.core
+import control_tower.dashboard
+import control_tower.eval
+import control_tower.events
+import control_tower.ml
+import control_tower.optimizer
+import control_tower.prompts
+import control_tower.rag
+import control_tower.schemas
+import control_tower.sim
 
 
 def test_scaffold_imports() -> None:
     """Test that the package structure is importable."""
     # All packages should be importable
-    assert core is not None
-    assert schemas is not None
-    assert ml is not None
-    assert rag is not None
-    assert optimizer is not None
-    assert agents is not None
-    assert sim is not None
-    assert events is not None
-    assert api is not None
-    assert dashboard is not None
-    assert eval is not None
-    assert prompts is not None
+    assert control_tower.core is not None
+    assert control_tower.schemas is not None
+    assert control_tower.ml is not None
+    assert control_tower.rag is not None
+    assert control_tower.optimizer is not None
+    assert control_tower.agents is not None
+    assert control_tower.sim is not None
+    assert control_tower.events is not None
+    assert control_tower.api is not None
+    assert control_tower.dashboard is not None
+    assert control_tower.eval is not None
+    assert control_tower.prompts is not None
 
 
 def test_env_example_exists() -> None:

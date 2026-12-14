@@ -10,13 +10,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from mcp_servers.suppliers import (
+from control_tower.mcp_servers.suppliers import (
     _generate_realistic_suppliers,
     _load_usaid_scms_data,
     build_supplier_table,
     query_alternate_suppliers,
 )
-from mcp_servers.supply_chain_server import (
+from control_tower.mcp_servers.supply_chain_server import (
     estimate_mitigation_cost,
     get_alternate_suppliers,
     get_order_details,
@@ -26,7 +26,7 @@ from mcp_servers.supply_chain_server import (
     mcp,
     search_disruption_news,
 )
-from schemas import NewsEvent, NewsEventSeverity, NewsEventType, RiskResult
+from control_tower.schemas import NewsEvent, NewsEventSeverity, NewsEventType, RiskResult
 
 # Skip markers for tests that depend on gitignored data files
 TEST_PARQUET_PATH = Path("data/processed/test.parquet")
@@ -96,8 +96,13 @@ class TestSupplierGeneration:
         """Test that build_supplier_table creates parquet file."""
         # Mock the path to use temp directory and ensure USAID CSV is not found
         with (
-            patch("mcp_servers.suppliers.SUPPLIERS_PARQUET_PATH", tmp_path / "suppliers.parquet"),
-            patch("mcp_servers.suppliers.USAID_CSV_PATH", tmp_path / "nonexistent.csv"),
+            patch(
+                "control_tower.mcp_servers.suppliers.SUPPLIERS_PARQUET_PATH",
+                tmp_path / "suppliers.parquet",
+            ),
+            patch(
+                "control_tower.mcp_servers.suppliers.USAID_CSV_PATH", tmp_path / "nonexistent.csv"
+            ),
         ):
             df = build_supplier_table(force_regenerate=True)
             assert len(df) == 30
@@ -107,8 +112,10 @@ class TestSupplierGeneration:
         """Test that build_supplier_table uses cached parquet when available."""
         parquet_path = tmp_path / "suppliers.parquet"
         with (
-            patch("mcp_servers.suppliers.SUPPLIERS_PARQUET_PATH", parquet_path),
-            patch("mcp_servers.suppliers.USAID_CSV_PATH", tmp_path / "nonexistent.csv"),
+            patch("control_tower.mcp_servers.suppliers.SUPPLIERS_PARQUET_PATH", parquet_path),
+            patch(
+                "control_tower.mcp_servers.suppliers.USAID_CSV_PATH", tmp_path / "nonexistent.csv"
+            ),
         ):
             # First call creates the file
             df1 = build_supplier_table(force_regenerate=True)
@@ -238,7 +245,7 @@ class TestGetOrderDetails:
     """Tests for get_order_details tool."""
 
     @skip_if_no_test_parquet
-    @patch("mcp_servers.supply_chain_server.pd.read_parquet")
+    @patch("control_tower.mcp_servers.supply_chain_server.pd.read_parquet")
     def test_get_order_details_from_processed(self, mock_read_parquet: MagicMock) -> None:
         """Test getting order details from processed parquet."""
         # Mock processed data
@@ -268,9 +275,9 @@ class TestGetOrderDetails:
         assert result["quantity"] == 100
         assert result["sales"] == 5000.0
 
-    @patch("mcp_servers.supply_chain_server.Path.exists")
-    @patch("mcp_servers.supply_chain_server.pd.read_parquet")
-    @patch("mcp_servers.supply_chain_server.pd.read_csv")
+    @patch("pathlib.Path.exists")
+    @patch("control_tower.mcp_servers.supply_chain_server.pd.read_parquet")
+    @patch("control_tower.mcp_servers.supply_chain_server.pd.read_csv")
     def test_get_order_details_from_raw_fallback(
         self, mock_read_csv: MagicMock, mock_read_parquet: MagicMock, mock_exists: MagicMock
     ) -> None:
@@ -302,8 +309,8 @@ class TestGetOrderDetails:
         mock_read_parquet.assert_not_called()
         mock_read_csv.assert_called_once()
 
-    @patch("mcp_servers.supply_chain_server.pd.read_parquet")
-    @patch("mcp_servers.supply_chain_server.pd.read_csv")
+    @patch("control_tower.mcp_servers.supply_chain_server.pd.read_parquet")
+    @patch("control_tower.mcp_servers.supply_chain_server.pd.read_csv")
     def test_get_order_details_not_found(
         self, mock_read_csv: MagicMock, mock_read_parquet: MagicMock
     ) -> None:
@@ -320,7 +327,7 @@ class TestGetOrderDetails:
 class TestGetOrderRisk:
     """Tests for get_order_risk tool."""
 
-    @patch("mcp_servers.supply_chain_server.predict_risk")
+    @patch("control_tower.mcp_servers.supply_chain_server.predict_risk")
     def test_get_order_risk_returns_risk_result(self, mock_predict_risk: MagicMock) -> None:
         """Test that get_order_risk returns serialized RiskResult."""
         mock_result = RiskResult(
@@ -343,7 +350,7 @@ class TestGetOrderRisk:
 class TestSearchDisruptionNews:
     """Tests for search_disruption_news tool."""
 
-    @patch("mcp_servers.supply_chain_server.search_news")
+    @patch("control_tower.mcp_servers.supply_chain_server.search_news")
     def test_search_disruption_news_returns_events(self, mock_search_news: MagicMock) -> None:
         """Test that search_disruption_news returns serialized NewsEvents."""
         mock_events = [
@@ -376,8 +383,8 @@ class TestSearchDisruptionNews:
 class TestGetAlternateSuppliers:
     """Tests for get_alternate_suppliers tool."""
 
-    @patch("mcp_servers.supply_chain_server.build_supplier_table")
-    @patch("mcp_servers.supply_chain_server.query_alternate_suppliers")
+    @patch("control_tower.mcp_servers.supply_chain_server.build_supplier_table")
+    @patch("control_tower.mcp_servers.supply_chain_server.query_alternate_suppliers")
     def test_get_alternate_suppliers_calls_underlying(
         self,
         mock_query: MagicMock,
@@ -406,7 +413,7 @@ class TestEstimateMitigationCost:
     """Tests for estimate_mitigation_cost tool."""
 
     @skip_if_no_suppliers_parquet
-    @patch("mcp_servers.supply_chain_server.get_order_details")
+    @patch("control_tower.mcp_servers.supply_chain_server.get_order_details")
     def test_estimate_expedite_shipping(self, mock_get_order: MagicMock) -> None:
         """Test expedite_shipping cost estimation."""
         mock_get_order.return_value = {
@@ -427,8 +434,8 @@ class TestEstimateMitigationCost:
         assert result["details"]["target_shipping_mode"] == "Express"
 
     @skip_if_no_suppliers_parquet
-    @patch("mcp_servers.supply_chain_server.get_order_details")
-    @patch("mcp_servers.supply_chain_server.get_supplier_by_id")
+    @patch("control_tower.mcp_servers.supply_chain_server.get_order_details")
+    @patch("control_tower.mcp_servers.supply_chain_server.get_supplier_by_id")
     def test_estimate_alternate_supplier(
         self, mock_get_supplier: MagicMock, mock_get_order: MagicMock
     ) -> None:
@@ -468,7 +475,7 @@ class TestEstimateMitigationCost:
         assert "supplier_cost_multiplier" in result["details"]
 
     @skip_if_no_suppliers_parquet
-    @patch("mcp_servers.supply_chain_server.get_order_details")
+    @patch("control_tower.mcp_servers.supply_chain_server.get_order_details")
     def test_estimate_alternate_route(self, mock_get_order: MagicMock) -> None:
         """Test alternate_route cost estimation."""
         mock_get_order.return_value = {
@@ -486,7 +493,7 @@ class TestEstimateMitigationCost:
         assert result["expected_delay_reduction_days"] > 0
         assert result["details"]["current_region"] == "Europe"
 
-    @patch("mcp_servers.supply_chain_server.get_order_details")
+    @patch("control_tower.mcp_servers.supply_chain_server.get_order_details")
     def test_estimate_invalid_action_type(self, mock_get_order: MagicMock) -> None:
         """Test error for invalid action type."""
         mock_get_order.return_value = {"sales": 1000.0, "region": "East Asia"}
@@ -495,7 +502,7 @@ class TestEstimateMitigationCost:
             estimate_mitigation_cost("123", "invalid_action")
 
     @skip_if_no_suppliers_parquet
-    @patch("mcp_servers.supply_chain_server.get_order_details")
+    @patch("control_tower.mcp_servers.supply_chain_server.get_order_details")
     def test_estimate_alternate_supplier_optional_id(self, mock_get_order: MagicMock) -> None:
         """Test alternate_supplier works without supplier_id (now optional)."""
         mock_get_order.return_value = {
@@ -520,8 +527,11 @@ class TestEstimateMitigationCost:
 class TestCLIEntrypoint:
     """Tests for CLI entrypoint."""
 
-    @patch("mcp_servers.supply_chain_server.build_supplier_table")
-    @patch("mcp_servers.suppliers.USAID_CSV_PATH", new_callable=lambda: Path("nonexistent.csv"))
+    @patch("control_tower.mcp_servers.supply_chain_server.build_supplier_table")
+    @patch(
+        "control_tower.mcp_servers.suppliers.USAID_CSV_PATH",
+        new_callable=lambda: Path("nonexistent.csv"),
+    )
     def test_cli_build_suppliers(
         self, _mock_usaid_path: MagicMock, mock_build: MagicMock, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -536,7 +546,7 @@ class TestCLIEntrypoint:
         captured = capsys.readouterr()
         assert "Built supplier table with 30 suppliers" in captured.out
 
-    @patch("mcp_servers.supply_chain_server.list_tools")
+    @patch("control_tower.mcp_servers.supply_chain_server.list_tools")
     def test_cli_check_flag(self, mock_list_tools: MagicMock) -> None:
         """Test --check flag."""
 
@@ -581,7 +591,7 @@ Vendor C,Nigeria,Pharmaceuticals,ARVs,2023-06-10,2023-06-08,2023-06-01,12.0,200
         csv_path.write_text(csv_content)
 
         # Patch USAID_CSV_PATH to our test fixture
-        with patch("mcp_servers.suppliers.USAID_CSV_PATH", csv_path):
+        with patch("control_tower.mcp_servers.suppliers.USAID_CSV_PATH", csv_path):
             result = _load_usaid_scms_data()
 
         # Should have 3 vendors (A, B, C each with >=5 shipments)
@@ -665,7 +675,7 @@ Vendor Y,Germany,Electronics,Components,2023-03-20,2023-03-22,2023-03-05,19.5,55
         csv_path = tmp_path / "test_scms_few.csv"
         csv_path.write_text(csv_content)
 
-        with patch("mcp_servers.suppliers.USAID_CSV_PATH", csv_path):
+        with patch("control_tower.mcp_servers.suppliers.USAID_CSV_PATH", csv_path):
             result = _load_usaid_scms_data()
 
         # Should keep both vendors since total unique vendors (2) < 5
@@ -692,7 +702,7 @@ Vendor Y,Germany,Electronics,Components,2023-03-20,2023-03-22,2023-03-05,19.5,55
         csv_path = tmp_path / "test_scms_filter.csv"
         csv_path.write_text(csv_content)
 
-        with patch("mcp_servers.suppliers.USAID_CSV_PATH", csv_path):
+        with patch("control_tower.mcp_servers.suppliers.USAID_CSV_PATH", csv_path):
             result = _load_usaid_scms_data()
 
         # Should have 5 vendors (SmallVendor filtered out)
@@ -703,7 +713,7 @@ Vendor Y,Germany,Electronics,Components,2023-03-20,2023-03-22,2023-03-05,19.5,55
     def test_load_usaid_scms_missing_csv_returns_none(self, tmp_path: Path) -> None:
         """Test that missing CSV returns None without error."""
         nonexistent = tmp_path / "does_not_exist.csv"
-        with patch("mcp_servers.suppliers.USAID_CSV_PATH", nonexistent):
+        with patch("control_tower.mcp_servers.suppliers.USAID_CSV_PATH", nonexistent):
             result = _load_usaid_scms_data()
         assert result is None
 
@@ -720,7 +730,7 @@ Vendor A,Kenya,Pharma,ARVs,2023-06-15,2023-06-10,2023-06-01,10.0,160
         csv_path = tmp_path / "test_scms_null.csv"
         csv_path.write_text(csv_content)
 
-        with patch("mcp_servers.suppliers.USAID_CSV_PATH", csv_path):
+        with patch("control_tower.mcp_servers.suppliers.USAID_CSV_PATH", csv_path):
             result = _load_usaid_scms_data()
 
         # Should only have Vendor A (null vendor row filtered out)

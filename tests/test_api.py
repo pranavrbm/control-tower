@@ -10,10 +10,10 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from agents.graph import build_control_tower_graph
-from api.main import _app_state, app
-from events.bus import ControlTowerEvent, InMemoryEventBus
-from schemas import (
+from control_tower.agents.graph import build_control_tower_graph
+from control_tower.api.main import _app_state, app
+from control_tower.events.bus import ControlTowerEvent, InMemoryEventBus
+from control_tower.schemas import (
     MitigationActionType,
     MitigationOption,
     Plan,
@@ -155,7 +155,7 @@ def test_health_endpoint(client: TestClient) -> None:
 
 def test_run_workflow_low_risk_complete(client: TestClient) -> None:
     """Test low-risk order completes without interrupt."""
-    with patch("api.main.run_workflow", new_callable=AsyncMock) as mock_run:
+    with patch("control_tower.api.main.run_workflow", new_callable=AsyncMock) as mock_run:
         mock_run.return_value = _create_mock_workflow_result(
             status="completed",
             risk_result=RiskResult(
@@ -193,7 +193,7 @@ def test_run_workflow_high_risk_hitl_pause(
     client: TestClient, sample_risk_result: RiskResult, sample_plan: Plan
 ) -> None:
     """Test high-risk order pauses at approval gate."""
-    with patch("api.main.run_workflow", new_callable=AsyncMock) as mock_run:
+    with patch("control_tower.api.main.run_workflow", new_callable=AsyncMock) as mock_run:
         mock_run.return_value = _create_mock_workflow_result(
             status="awaiting_approval",
             risk_result=sample_risk_result,
@@ -224,7 +224,7 @@ def test_run_workflow_high_risk_hitl_pause(
 
 def test_run_workflow_invalid_order(client: TestClient) -> None:
     """Test workflow run with error."""
-    with patch("api.main.run_workflow", new_callable=AsyncMock) as mock_run:
+    with patch("control_tower.api.main.run_workflow", new_callable=AsyncMock) as mock_run:
         mock_run.side_effect = ValueError("Order not found")
 
         response = client.post(
@@ -381,7 +381,7 @@ def test_approve_workflow_approve(
 
     # Mock resume_workflow to return completed result
     completed_plan = sample_plan.model_copy(update={"status": PlanStatus.EXECUTED})
-    with patch("api.main.resume_workflow", new_callable=AsyncMock) as mock_resume:
+    with patch("control_tower.api.main.resume_workflow", new_callable=AsyncMock) as mock_resume:
         mock_resume.return_value = {
             "plan": completed_plan,
             "execution_summary": "Executed successfully",
@@ -425,7 +425,7 @@ def test_approve_workflow_reject(
     }
 
     rejected_plan = sample_plan.model_copy(update={"status": PlanStatus.REJECTED})
-    with patch("api.main.resume_workflow", new_callable=AsyncMock) as mock_resume:
+    with patch("control_tower.api.main.resume_workflow", new_callable=AsyncMock) as mock_resume:
         mock_resume.return_value = {
             "plan": rejected_plan,
             "execution_summary": None,
@@ -498,7 +498,7 @@ def test_approve_workflow_not_found(client: TestClient) -> None:
 
 def test_sim_trigger(client: TestClient) -> None:
     """Test triggering simulation."""
-    with patch("api.main.run_simulation", new_callable=AsyncMock) as mock_sim:
+    with patch("control_tower.api.main.run_simulation", new_callable=AsyncMock) as mock_sim:
         mock_sim.return_value = [
             {
                 "event": {
@@ -532,7 +532,7 @@ def test_sim_trigger(client: TestClient) -> None:
 
 def test_sim_trigger_with_workflows(client: TestClient) -> None:
     """Test triggering simulation with workflows."""
-    with patch("api.main.run_simulation", new_callable=AsyncMock) as mock_sim:
+    with patch("control_tower.api.main.run_simulation", new_callable=AsyncMock) as mock_sim:
         mock_sim.return_value = [
             {
                 "event": {
@@ -602,7 +602,7 @@ def test_get_events(client: TestClient) -> None:
 
 def test_error_response_format(client: TestClient) -> None:
     """Test that error responses follow standard format."""
-    with patch("api.main.run_workflow", new_callable=AsyncMock) as mock_run:
+    with patch("control_tower.api.main.run_workflow", new_callable=AsyncMock) as mock_run:
         mock_run.side_effect = Exception("Internal error")
 
         response = client.post(

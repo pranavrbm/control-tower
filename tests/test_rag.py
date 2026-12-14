@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from rank_bm25 import BM25Okapi
 
-from rag.ingest import (
+from control_tower.rag.ingest import (
     build_bm25_index,
     generate_synthetic_news,
     get_device,
@@ -19,14 +19,14 @@ from rag.ingest import (
     save_bm25_index,
     save_news_to_csv,
 )
-from rag.retrieve import (
+from control_tower.rag.retrieve import (
     bm25_search,
     reciprocal_rank_fusion,
     rerank_results,
     search_news,
     vector_search,
 )
-from schemas import NewsEvent, NewsEventSeverity, NewsEventType
+from control_tower.schemas import NewsEvent, NewsEventSeverity, NewsEventType
 
 
 class TestSyntheticNewsGeneration:
@@ -228,8 +228,8 @@ class TestRRFusion:
 class TestVectorSearch:
     """Tests for vector search (mocked)."""
 
-    @patch("rag.retrieve.get_embedding_model")
-    @patch("rag.retrieve.get_chroma_client")
+    @patch("control_tower.rag.retrieve.get_embedding_model")
+    @patch("control_tower.rag.retrieve.get_chroma_client")
     def test_vector_search_returns_results(self, mock_client, mock_embedding_model) -> None:
         """Test vector search returns formatted results."""
         # Setup mocks
@@ -305,11 +305,11 @@ class TestReranking:
 class TestHybridSearch:
     """Tests for hybrid search (mocked heavy dependencies)."""
 
-    @patch("rag.retrieve.get_embedding_model")
-    @patch("rag.retrieve.get_reranker_model")
-    @patch("rag.retrieve.get_chroma_client")
-    @patch("rag.retrieve.load_bm25_index")
-    @patch("rag.retrieve.load_news_events")
+    @patch("control_tower.rag.retrieve.get_embedding_model")
+    @patch("control_tower.rag.retrieve.get_reranker_model")
+    @patch("control_tower.rag.retrieve.get_chroma_client")
+    @patch("control_tower.rag.retrieve.load_bm25_index")
+    @patch("control_tower.rag.retrieve.load_news_events")
     def test_search_news_returns_results(
         self,
         mock_load_events,
@@ -357,11 +357,11 @@ class TestHybridSearch:
         for i in range(len(results) - 1):
             assert results[i].relevance_score >= results[i + 1].relevance_score
 
-    @patch("rag.retrieve.get_reranker_model")
-    @patch("rag.retrieve.get_embedding_model")
-    @patch("rag.retrieve.get_chroma_client")
-    @patch("rag.retrieve.load_bm25_index")
-    @patch("rag.retrieve.load_news_events")
+    @patch("control_tower.rag.retrieve.get_reranker_model")
+    @patch("control_tower.rag.retrieve.get_embedding_model")
+    @patch("control_tower.rag.retrieve.get_chroma_client")
+    @patch("control_tower.rag.retrieve.load_bm25_index")
+    @patch("control_tower.rag.retrieve.load_news_events")
     def test_search_news_region_filter(
         self,
         mock_load_events,
@@ -425,9 +425,9 @@ class TestDeviceDetection:
 class TestIngestionPipeline:
     """Tests for ingestion pipeline (mocked heavy dependencies)."""
 
-    @patch("rag.ingest.get_chroma_client")
-    @patch("rag.ingest.get_embedding_model")
-    @patch("rag.ingest.load_news_from_csv")
+    @patch("control_tower.rag.ingest.get_chroma_client")
+    @patch("control_tower.rag.ingest.get_embedding_model")
+    @patch("control_tower.rag.ingest.load_news_from_csv")
     def test_ingest_news_creates_embeddings(
         self,
         mock_load_news,
@@ -469,7 +469,7 @@ class TestIngestionPipeline:
         mock_collection.add.assert_called_once()
         assert bm25_path.exists()
 
-    @patch("rag.ingest.get_chroma_client")
+    @patch("control_tower.rag.ingest.get_chroma_client")
     def test_ingest_news_skips_if_exists(
         self,
         mock_chroma_client,

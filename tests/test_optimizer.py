@@ -5,13 +5,13 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from optimizer.assumptions import (
+from control_tower.optimizer.assumptions import (
     EXPEDITE_DELAY_REDUCTION_DAYS,
     EXPEDITE_FIXED_FEE_USD,
     EXPEDITE_VARIABLE_RATE,
     SLA_PENALTY_RATE_PER_DAY,
 )
-from optimizer.mitigation_solver import (
+from control_tower.optimizer.mitigation_solver import (
     OptimizationConstraints,
     OrderMitigationProblem,
     _run_demo,
@@ -19,7 +19,7 @@ from optimizer.mitigation_solver import (
     optimize_single_order,
     solve_mitigation_plan,
 )
-from schemas import MitigationActionType, MitigationOption
+from control_tower.schemas import MitigationActionType, MitigationOption
 
 
 def _make_option(  # noqa: PLR0913, PLR0917

@@ -26,7 +26,7 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: control-tower-dashboard
-    command: ["streamlit", "run", "dashboard/app.py", "--server.port", "8501", "--server.address", "0.0.0.0"]
+    command: ["streamlit", "run", "control_tower/dashboard/app.py", "--server.port", "8501", "--server.address", "0.0.0.0"]
     ports:
       - "8501:8501"
     env_file:

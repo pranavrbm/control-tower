@@ -14,10 +14,10 @@ from uuid import uuid4
 import pandas as pd
 import pytest
 
-from dashboard.app import compute_kpi_metrics
-from eval.benchmark import run_benchmark
-from events.bus import ControlTowerEvent, InMemoryEventBus, get_event_bus
-from sim.simulator import (
+from control_tower.dashboard.app import compute_kpi_metrics
+from control_tower.eval.benchmark import run_benchmark
+from control_tower.events.bus import ControlTowerEvent, InMemoryEventBus, get_event_bus
+from control_tower.sim.simulator import (
     OrderDisruptionSimulator,
     RunSimulationParams,
     _load_test_order_indices,
@@ -309,7 +309,7 @@ class TestOrderDisruptionSimulator:
         bus = InMemoryEventBus()
         sim = OrderDisruptionSimulator(bus=bus, seed=42)
 
-        with patch("sim.simulator.run_workflow", new_callable=AsyncMock) as mock_run:
+        with patch("control_tower.sim.simulator.run_workflow", new_callable=AsyncMock) as mock_run:
             mock_run.return_value = {
                 "risk_result": {"probability": 0.85},
                 "plan": {"plan_id": str(uuid4())},

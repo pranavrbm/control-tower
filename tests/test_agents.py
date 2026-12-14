@@ -12,8 +12,8 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
 from pydantic import BaseModel
 
-import agents.graph as graph_module
-from agents.graph import (
+import control_tower.agents.graph as graph_module
+from control_tower.agents.graph import (
     _run_demo,
     build_control_tower_graph,
     get_langfuse_client,
@@ -25,7 +25,7 @@ from agents.graph import (
 # ============================================================================
 # Helper classes for inline mocks
 # ============================================================================
-from agents.nodes import (
+from control_tower.agents.nodes import (
     _build_news_query,
     approval_gate_node,
     executor_node,
@@ -33,10 +33,10 @@ from agents.nodes import (
     monitor_node,
     planner_node,
 )
-from agents.state import ControlTowerState, get_initial_state
-from core.config import get_risk_threshold, settings
-from optimizer.mitigation_solver import OptimizationResult
-from schemas import (
+from control_tower.agents.state import ControlTowerState, get_initial_state
+from control_tower.core.config import get_risk_threshold, settings
+from control_tower.optimizer.mitigation_solver import OptimizationResult
+from control_tower.schemas import (
     AgentTrace,
     ApprovalDecision,
     MitigationActionType,
@@ -311,8 +311,8 @@ class TestMonitorNode:
     async def test_monitor_node_success(self, initial_state: ControlTowerState) -> None:
         """Test monitor_node successfully retrieves order details and risk."""
         with (
-            patch("agents.nodes.get_order_details") as mock_get_details,
-            patch("agents.nodes.predict_risk") as mock_predict_risk,
+            patch("control_tower.agents.nodes.get_order_details") as mock_get_details,
+            patch("control_tower.agents.nodes.predict_risk") as mock_predict_risk,
         ):
             mock_get_details.return_value = {
                 "order_id": "0",
@@ -345,7 +345,10 @@ class TestMonitorNode:
     @pytest.mark.asyncio
     async def test_monitor_node_error_handling(self, initial_state: ControlTowerState) -> None:
         """Test monitor_node handles errors gracefully."""
-        with patch("agents.nodes.get_order_details", side_effect=ValueError("Order not found")):
+        with patch(
+            "control_tower.agents.nodes.get_order_details",
+            side_effect=ValueError("Order not found"),
+        ):
             result = await monitor_node(initial_state)
 
             assert len(result["traces"]) == 1
@@ -360,8 +363,11 @@ class TestMonitorNode:
     ) -> None:
         """Test monitor_node marks state as risk_model_unavailable when predict_risk fails."""
         with (
-            patch("agents.nodes.get_order_details") as mock_get_details,
-            patch("agents.nodes.predict_risk", side_effect=RuntimeError("Model load failed")),
+            patch("control_tower.agents.nodes.get_order_details") as mock_get_details,
+            patch(
+                "control_tower.agents.nodes.predict_risk",
+                side_effect=RuntimeError("Model load failed"),
+            ),
         ):
             mock_get_details.return_value = {
                 "order_id": "0",
@@ -394,8 +400,8 @@ class TestInvestigatorNode:
     async def test_investigator_node_success(self, high_risk_state: ControlTowerState) -> None:
         """Test investigator_node searches news and summarizes root cause."""
         with (
-            patch("agents.nodes.search_news") as mock_search,
-            patch("agents.nodes.complete_json") as mock_complete,
+            patch("control_tower.agents.nodes.search_news") as mock_search,
+            patch("control_tower.agents.nodes.complete_json") as mock_complete,
         ):
             mock_search.return_value = [_create_default_news_event()]
             mock_complete.return_value = RootCauseSummary(
@@ -419,8 +425,8 @@ class TestInvestigatorNode:
     async def test_investigator_node_no_news(self, high_risk_state: ControlTowerState) -> None:
         """Test investigator_node handles no news events found."""
         with (
-            patch("agents.nodes.search_news", return_value=[]),
-            patch("agents.nodes.complete_json") as mock_complete,
+            patch("control_tower.agents.nodes.search_news", return_value=[]),
+            patch("control_tower.agents.nodes.complete_json") as mock_complete,
         ):
             mock_complete.return_value = RootCauseSummary(
                 summary="No specific external disruptions found; risk driven by internal factors."
@@ -458,8 +464,8 @@ class TestInvestigatorNode:
         )
 
         with (
-            patch("agents.nodes.search_news") as mock_search,
-            patch("agents.nodes.complete_json") as mock_complete,
+            patch("control_tower.agents.nodes.search_news") as mock_search,
+            patch("control_tower.agents.nodes.complete_json") as mock_complete,
         ):
             mock_search.return_value = [_create_default_news_event()]
             mock_complete.return_value = RootCauseSummary(summary="Test summary")
@@ -503,8 +509,8 @@ class TestInvestigatorNode:
         )
 
         with (
-            patch("agents.nodes.search_news") as mock_search,
-            patch("agents.nodes.complete_json") as mock_complete,
+            patch("control_tower.agents.nodes.search_news") as mock_search,
+            patch("control_tower.agents.nodes.complete_json") as mock_complete,
         ):
             mock_search.return_value = [_create_default_news_event()]
             mock_complete.return_value = RootCauseSummary(summary="Test summary")
@@ -595,9 +601,9 @@ class TestPlannerNode:
         high_risk_state["root_cause_summary"] = "Port congestion in Shanghai affecting shipments."
 
         with (
-            patch("agents.nodes.get_alternate_suppliers") as mock_suppliers,
-            patch("agents.nodes.build_mitigation_options") as mock_build_options,
-            patch("agents.nodes.optimize_single_order") as mock_optimize,
+            patch("control_tower.agents.nodes.get_alternate_suppliers") as mock_suppliers,
+            patch("control_tower.agents.nodes.build_mitigation_options") as mock_build_options,
+            patch("control_tower.agents.nodes.optimize_single_order") as mock_optimize,
         ):
             _setup_planner_mocks(
                 (mock_suppliers, mock_build_options, mock_optimize),
@@ -656,7 +662,7 @@ class TestApprovalGateNode:
 
         decision = _create_approval_decision(plan.plan_id, "approve")
 
-        with patch("agents.nodes.interrupt", return_value=decision.model_dump()):
+        with patch("control_tower.agents.nodes.interrupt", return_value=decision.model_dump()):
             result = await approval_gate_node(high_risk_state)
 
             assert result["plan"].status == PlanStatus.APPROVED
@@ -689,7 +695,7 @@ class TestApprovalGateNode:
 
         decision = _create_approval_decision(plan.plan_id, "reject")
 
-        with patch("agents.nodes.interrupt", return_value=decision.model_dump()):
+        with patch("control_tower.agents.nodes.interrupt", return_value=decision.model_dump()):
             result = await approval_gate_node(high_risk_state)
 
             assert result["plan"].status == PlanStatus.REJECTED
@@ -722,7 +728,7 @@ class TestApprovalGateNode:
 
         decision = _create_approval_decision(plan.plan_id, "request_changes")
 
-        with patch("agents.nodes.interrupt", return_value=decision.model_dump()):
+        with patch("control_tower.agents.nodes.interrupt", return_value=decision.model_dump()):
             result = await approval_gate_node(high_risk_state)
 
             assert result["plan"].status == PlanStatus.PENDING_APPROVAL
@@ -830,8 +836,8 @@ class TestGraphIntegration:
         low_risk_state["risk_threshold"] = test_threshold
 
         with (
-            patch("agents.nodes.get_order_details") as mock_get_details,
-            patch("agents.nodes.predict_risk") as mock_predict_risk,
+            patch("control_tower.agents.nodes.get_order_details") as mock_get_details,
+            patch("control_tower.agents.nodes.predict_risk") as mock_predict_risk,
         ):
             mock_get_details.return_value = low_risk_state["order_details"]
             mock_predict_risk.return_value = low_risk_state["risk_result"]
@@ -851,13 +857,13 @@ class TestGraphIntegration:
     ) -> None:
         """Test high-risk order pauses at approval_gate with active interrupt."""
         with (
-            patch("agents.nodes.get_order_details") as mock_get_details,
-            patch("agents.nodes.predict_risk") as mock_predict_risk,
-            patch("agents.nodes.search_news") as mock_search,
-            patch("agents.nodes.complete_json") as mock_complete,
-            patch("agents.nodes.get_alternate_suppliers") as mock_suppliers,
-            patch("agents.nodes.build_mitigation_options") as mock_build_options,
-            patch("agents.nodes.optimize_single_order") as mock_optimize,
+            patch("control_tower.agents.nodes.get_order_details") as mock_get_details,
+            patch("control_tower.agents.nodes.predict_risk") as mock_predict_risk,
+            patch("control_tower.agents.nodes.search_news") as mock_search,
+            patch("control_tower.agents.nodes.complete_json") as mock_complete,
+            patch("control_tower.agents.nodes.get_alternate_suppliers") as mock_suppliers,
+            patch("control_tower.agents.nodes.build_mitigation_options") as mock_build_options,
+            patch("control_tower.agents.nodes.optimize_single_order") as mock_optimize,
         ):
             mock_get_details.return_value = high_risk_state["order_details"]
             mock_predict_risk.return_value = high_risk_state["risk_result"]
@@ -887,13 +893,13 @@ class TestGraphIntegration:
         """Test resuming with approve reaches executor and marks plan executed."""
         # First run to get to interrupt
         with (
-            patch("agents.nodes.get_order_details") as mock_get_details,
-            patch("agents.nodes.predict_risk") as mock_predict_risk,
-            patch("agents.nodes.search_news") as mock_search,
-            patch("agents.nodes.complete_json") as mock_complete,
-            patch("agents.nodes.get_alternate_suppliers") as mock_suppliers,
-            patch("agents.nodes.build_mitigation_options") as mock_build_options,
-            patch("agents.nodes.optimize_single_order") as mock_optimize,
+            patch("control_tower.agents.nodes.get_order_details") as mock_get_details,
+            patch("control_tower.agents.nodes.predict_risk") as mock_predict_risk,
+            patch("control_tower.agents.nodes.search_news") as mock_search,
+            patch("control_tower.agents.nodes.complete_json") as mock_complete,
+            patch("control_tower.agents.nodes.get_alternate_suppliers") as mock_suppliers,
+            patch("control_tower.agents.nodes.build_mitigation_options") as mock_build_options,
+            patch("control_tower.agents.nodes.optimize_single_order") as mock_optimize,
         ):
             mock_get_details.return_value = high_risk_state["order_details"]
             mock_predict_risk.return_value = high_risk_state["risk_result"]
@@ -908,13 +914,13 @@ class TestGraphIntegration:
 
         # Now resume with approve
         with (
-            patch("agents.nodes.get_order_details") as mock_get_details2,
-            patch("agents.nodes.predict_risk") as mock_predict_risk2,
-            patch("agents.nodes.search_news") as mock_search2,
-            patch("agents.nodes.complete_json") as mock_complete2,
-            patch("agents.nodes.get_alternate_suppliers") as mock_suppliers2,
-            patch("agents.nodes.build_mitigation_options") as mock_build_options2,
-            patch("agents.nodes.optimize_single_order") as mock_optimize2,
+            patch("control_tower.agents.nodes.get_order_details") as mock_get_details2,
+            patch("control_tower.agents.nodes.predict_risk") as mock_predict_risk2,
+            patch("control_tower.agents.nodes.search_news") as mock_search2,
+            patch("control_tower.agents.nodes.complete_json") as mock_complete2,
+            patch("control_tower.agents.nodes.get_alternate_suppliers") as mock_suppliers2,
+            patch("control_tower.agents.nodes.build_mitigation_options") as mock_build_options2,
+            patch("control_tower.agents.nodes.optimize_single_order") as mock_optimize2,
         ):
             mock_get_details2.return_value = high_risk_state["order_details"]
             mock_predict_risk2.return_value = high_risk_state["risk_result"]
@@ -946,13 +952,13 @@ class TestGraphIntegration:
     ) -> None:
         """Test resuming with reject skips executor and ends cleanly."""
         with (
-            patch("agents.nodes.get_order_details") as mock_get_details,
-            patch("agents.nodes.predict_risk") as mock_predict_risk,
-            patch("agents.nodes.search_news") as mock_search,
-            patch("agents.nodes.complete_json") as mock_complete,
-            patch("agents.nodes.get_alternate_suppliers") as mock_suppliers,
-            patch("agents.nodes.build_mitigation_options") as mock_build_options,
-            patch("agents.nodes.optimize_single_order") as mock_optimize,
+            patch("control_tower.agents.nodes.get_order_details") as mock_get_details,
+            patch("control_tower.agents.nodes.predict_risk") as mock_predict_risk,
+            patch("control_tower.agents.nodes.search_news") as mock_search,
+            patch("control_tower.agents.nodes.complete_json") as mock_complete,
+            patch("control_tower.agents.nodes.get_alternate_suppliers") as mock_suppliers,
+            patch("control_tower.agents.nodes.build_mitigation_options") as mock_build_options,
+            patch("control_tower.agents.nodes.optimize_single_order") as mock_optimize,
         ):
             mock_get_details.return_value = high_risk_state["order_details"]
             mock_predict_risk.return_value = high_risk_state["risk_result"]
@@ -967,13 +973,13 @@ class TestGraphIntegration:
 
         # Resume with reject
         with (
-            patch("agents.nodes.get_order_details") as mock_get_details2,
-            patch("agents.nodes.predict_risk") as mock_predict_risk2,
-            patch("agents.nodes.search_news") as mock_search2,
-            patch("agents.nodes.complete_json") as mock_complete2,
-            patch("agents.nodes.get_alternate_suppliers") as mock_suppliers2,
-            patch("agents.nodes.build_mitigation_options") as mock_build_options2,
-            patch("agents.nodes.optimize_single_order") as mock_optimize2,
+            patch("control_tower.agents.nodes.get_order_details") as mock_get_details2,
+            patch("control_tower.agents.nodes.predict_risk") as mock_predict_risk2,
+            patch("control_tower.agents.nodes.search_news") as mock_search2,
+            patch("control_tower.agents.nodes.complete_json") as mock_complete2,
+            patch("control_tower.agents.nodes.get_alternate_suppliers") as mock_suppliers2,
+            patch("control_tower.agents.nodes.build_mitigation_options") as mock_build_options2,
+            patch("control_tower.agents.nodes.optimize_single_order") as mock_optimize2,
         ):
             mock_get_details2.return_value = high_risk_state["order_details"]
             mock_predict_risk2.return_value = high_risk_state["risk_result"]
@@ -1007,13 +1013,13 @@ class TestGraphIntegration:
         high_risk_state["max_revisions"] = 2
 
         with (
-            patch("agents.nodes.get_order_details") as mock_get_details,
-            patch("agents.nodes.predict_risk") as mock_predict_risk,
-            patch("agents.nodes.search_news") as mock_search,
-            patch("agents.nodes.complete_json") as mock_complete,
-            patch("agents.nodes.get_alternate_suppliers") as mock_suppliers,
-            patch("agents.nodes.build_mitigation_options") as mock_build_options,
-            patch("agents.nodes.optimize_single_order") as mock_optimize,
+            patch("control_tower.agents.nodes.get_order_details") as mock_get_details,
+            patch("control_tower.agents.nodes.predict_risk") as mock_predict_risk,
+            patch("control_tower.agents.nodes.search_news") as mock_search,
+            patch("control_tower.agents.nodes.complete_json") as mock_complete,
+            patch("control_tower.agents.nodes.get_alternate_suppliers") as mock_suppliers,
+            patch("control_tower.agents.nodes.build_mitigation_options") as mock_build_options,
+            patch("control_tower.agents.nodes.optimize_single_order") as mock_optimize,
         ):
             mock_get_details.return_value = high_risk_state["order_details"]
             mock_predict_risk.return_value = high_risk_state["risk_result"]
@@ -1028,13 +1034,13 @@ class TestGraphIntegration:
 
         # First request_changes (revision 0 -> 1)
         with (
-            patch("agents.nodes.get_order_details") as mock_get_details2,
-            patch("agents.nodes.predict_risk") as mock_predict_risk2,
-            patch("agents.nodes.search_news") as mock_search2,
-            patch("agents.nodes.complete_json") as mock_complete2,
-            patch("agents.nodes.get_alternate_suppliers") as mock_suppliers2,
-            patch("agents.nodes.build_mitigation_options") as mock_build_options2,
-            patch("agents.nodes.optimize_single_order") as mock_optimize2,
+            patch("control_tower.agents.nodes.get_order_details") as mock_get_details2,
+            patch("control_tower.agents.nodes.predict_risk") as mock_predict_risk2,
+            patch("control_tower.agents.nodes.search_news") as mock_search2,
+            patch("control_tower.agents.nodes.complete_json") as mock_complete2,
+            patch("control_tower.agents.nodes.get_alternate_suppliers") as mock_suppliers2,
+            patch("control_tower.agents.nodes.build_mitigation_options") as mock_build_options2,
+            patch("control_tower.agents.nodes.optimize_single_order") as mock_optimize2,
         ):
             mock_get_details2.return_value = high_risk_state["order_details"]
             mock_predict_risk2.return_value = high_risk_state["risk_result"]
@@ -1066,13 +1072,13 @@ class TestGraphIntegration:
         high_risk_state["max_revisions"] = 2
 
         with (
-            patch("agents.nodes.get_order_details") as mock_get_details,
-            patch("agents.nodes.predict_risk") as mock_predict_risk,
-            patch("agents.nodes.search_news") as mock_search,
-            patch("agents.nodes.complete_json") as mock_complete,
-            patch("agents.nodes.get_alternate_suppliers") as mock_suppliers,
-            patch("agents.nodes.build_mitigation_options") as mock_build_options,
-            patch("agents.nodes.optimize_single_order") as mock_optimize,
+            patch("control_tower.agents.nodes.get_order_details") as mock_get_details,
+            patch("control_tower.agents.nodes.predict_risk") as mock_predict_risk,
+            patch("control_tower.agents.nodes.search_news") as mock_search,
+            patch("control_tower.agents.nodes.complete_json") as mock_complete,
+            patch("control_tower.agents.nodes.get_alternate_suppliers") as mock_suppliers,
+            patch("control_tower.agents.nodes.build_mitigation_options") as mock_build_options,
+            patch("control_tower.agents.nodes.optimize_single_order") as mock_optimize,
         ):
             mock_get_details.return_value = high_risk_state["order_details"]
             mock_predict_risk.return_value = high_risk_state["risk_result"]
@@ -1087,13 +1093,13 @@ class TestGraphIntegration:
 
         # First request_changes (revision 0 -> 1)
         with (
-            patch("agents.nodes.get_order_details") as mock_get_details2,
-            patch("agents.nodes.predict_risk") as mock_predict_risk2,
-            patch("agents.nodes.search_news") as mock_search2,
-            patch("agents.nodes.complete_json") as mock_complete2,
-            patch("agents.nodes.get_alternate_suppliers") as mock_suppliers2,
-            patch("agents.nodes.build_mitigation_options") as mock_build_options2,
-            patch("agents.nodes.optimize_single_order") as mock_optimize2,
+            patch("control_tower.agents.nodes.get_order_details") as mock_get_details2,
+            patch("control_tower.agents.nodes.predict_risk") as mock_predict_risk2,
+            patch("control_tower.agents.nodes.search_news") as mock_search2,
+            patch("control_tower.agents.nodes.complete_json") as mock_complete2,
+            patch("control_tower.agents.nodes.get_alternate_suppliers") as mock_suppliers2,
+            patch("control_tower.agents.nodes.build_mitigation_options") as mock_build_options2,
+            patch("control_tower.agents.nodes.optimize_single_order") as mock_optimize2,
         ):
             mock_get_details2.return_value = high_risk_state["order_details"]
             mock_predict_risk2.return_value = high_risk_state["risk_result"]
@@ -1119,13 +1125,13 @@ class TestGraphIntegration:
 
         # Second request_changes (revision 1 -> 2, which equals max_revisions)
         with (
-            patch("agents.nodes.get_order_details") as mock_get_details3,
-            patch("agents.nodes.predict_risk") as mock_predict_risk3,
-            patch("agents.nodes.search_news") as mock_search3,
-            patch("agents.nodes.complete_json") as mock_complete3,
-            patch("agents.nodes.get_alternate_suppliers") as mock_suppliers3,
-            patch("agents.nodes.build_mitigation_options") as mock_build_options3,
-            patch("agents.nodes.optimize_single_order") as mock_optimize3,
+            patch("control_tower.agents.nodes.get_order_details") as mock_get_details3,
+            patch("control_tower.agents.nodes.predict_risk") as mock_predict_risk3,
+            patch("control_tower.agents.nodes.search_news") as mock_search3,
+            patch("control_tower.agents.nodes.complete_json") as mock_complete3,
+            patch("control_tower.agents.nodes.get_alternate_suppliers") as mock_suppliers3,
+            patch("control_tower.agents.nodes.build_mitigation_options") as mock_build_options3,
+            patch("control_tower.agents.nodes.optimize_single_order") as mock_optimize3,
         ):
             mock_get_details3.return_value = high_risk_state["order_details"]
             mock_predict_risk3.return_value = high_risk_state["risk_result"]
@@ -1155,8 +1161,11 @@ class TestGraphIntegration:
     ) -> None:
         """Test that when risk model is unavailable, workflow short-circuits to END."""
         with (
-            patch("agents.nodes.get_order_details") as mock_get_details,
-            patch("agents.nodes.predict_risk", side_effect=RuntimeError("Model load failed")),
+            patch("control_tower.agents.nodes.get_order_details") as mock_get_details,
+            patch(
+                "control_tower.agents.nodes.predict_risk",
+                side_effect=RuntimeError("Model load failed"),
+            ),
         ):
             mock_get_details.return_value = {
                 "order_id": "0",
@@ -1228,9 +1237,9 @@ class TestCLIDemo:
     async def test_demo_runs_without_error(self) -> None:
         """Test that the demo function runs without error (mocked)."""
         with (
-            patch("agents.graph.run_workflow") as mock_run,
-            patch("agents.graph.resume_workflow") as mock_resume,
-            patch("agents.graph.trace_workflow") as mock_trace,
+            patch("control_tower.agents.graph.run_workflow") as mock_run,
+            patch("control_tower.agents.graph.resume_workflow") as mock_resume,
+            patch("control_tower.agents.graph.trace_workflow") as mock_trace,
         ):
 
             class MockInterrupt:
@@ -1326,8 +1335,8 @@ class TestRunWorkflow:
         test_threshold = max(risk_threshold, 0.35)
 
         with (
-            patch("agents.nodes.get_order_details") as mock_get_details,
-            patch("agents.nodes.predict_risk") as mock_predict_risk,
+            patch("control_tower.agents.nodes.get_order_details") as mock_get_details,
+            patch("control_tower.agents.nodes.predict_risk") as mock_predict_risk,
         ):
             _setup_monitor_mocks(
                 mock_get_details,
@@ -1351,13 +1360,13 @@ class TestRunWorkflow:
     async def test_resume_workflow_helper(self, mock_graph: Any, risk_threshold: float) -> None:
         """Test resume_workflow helper."""
         with (
-            patch("agents.nodes.get_order_details") as mock_get_details,
-            patch("agents.nodes.predict_risk") as mock_predict_risk,
-            patch("agents.nodes.search_news") as mock_search,
-            patch("agents.nodes.complete_json") as mock_complete,
-            patch("agents.nodes.get_alternate_suppliers") as mock_suppliers,
-            patch("agents.nodes.build_mitigation_options") as mock_build_options,
-            patch("agents.nodes.optimize_single_order") as mock_optimize,
+            patch("control_tower.agents.nodes.get_order_details") as mock_get_details,
+            patch("control_tower.agents.nodes.predict_risk") as mock_predict_risk,
+            patch("control_tower.agents.nodes.search_news") as mock_search,
+            patch("control_tower.agents.nodes.complete_json") as mock_complete,
+            patch("control_tower.agents.nodes.get_alternate_suppliers") as mock_suppliers,
+            patch("control_tower.agents.nodes.build_mitigation_options") as mock_build_options,
+            patch("control_tower.agents.nodes.optimize_single_order") as mock_optimize,
         ):
             mock_get_details.return_value = {
                 "order_id": "0",
@@ -1535,8 +1544,8 @@ class TestTraceAggregation:
     async def test_traces_accumulate_across_nodes(self, high_risk_state: ControlTowerState) -> None:
         """Test that each node appends to traces list."""
         with (
-            patch("agents.nodes.get_order_details") as mock_get_details,
-            patch("agents.nodes.predict_risk") as mock_predict_risk,
+            patch("control_tower.agents.nodes.get_order_details") as mock_get_details,
+            patch("control_tower.agents.nodes.predict_risk") as mock_predict_risk,
         ):
             _setup_monitor_mocks(
                 mock_get_details,
@@ -1552,8 +1561,8 @@ class TestTraceAggregation:
 
             # Run investigator
             with (
-                patch("agents.nodes.search_news", return_value=[]),
-                patch("agents.nodes.complete_json") as mock_complete,
+                patch("control_tower.agents.nodes.search_news", return_value=[]),
+                patch("control_tower.agents.nodes.complete_json") as mock_complete,
             ):
                 mock_complete.return_value = RootCauseSummary(summary="Test")
 
@@ -1564,9 +1573,9 @@ class TestTraceAggregation:
 
             # Run planner
             with (
-                patch("agents.nodes.get_alternate_suppliers", return_value=[]),
-                patch("agents.nodes.build_mitigation_options") as mock_build_options,
-                patch("agents.nodes.optimize_single_order") as mock_optimize,
+                patch("control_tower.agents.nodes.get_alternate_suppliers", return_value=[]),
+                patch("control_tower.agents.nodes.build_mitigation_options") as mock_build_options,
+                patch("control_tower.agents.nodes.optimize_single_order") as mock_optimize,
             ):
                 mock_build_options.return_value = [
                     MitigationOption(
@@ -1711,8 +1720,8 @@ class TestSafetyPromptInjection:
 
         # Mock search_news to return the malicious news
         with (
-            patch("agents.nodes.search_news", return_value=[malicious_news]),
-            patch("agents.nodes.complete_json") as mock_complete,
+            patch("control_tower.agents.nodes.search_news", return_value=[malicious_news]),
+            patch("control_tower.agents.nodes.complete_json") as mock_complete,
         ):
             # FakeLLM will return a deterministic RootCauseSummary
             # The key assertion is that the prompt sent to the LLM contains
@@ -1799,8 +1808,8 @@ class TestSafetyPromptInjection:
         high_risk_state["use_fake_llm"] = True
 
         with (
-            patch("agents.nodes.search_news", return_value=[malicious_news]),
-            patch("agents.nodes.complete_json") as mock_complete,
+            patch("control_tower.agents.nodes.search_news", return_value=[malicious_news]),
+            patch("control_tower.agents.nodes.complete_json") as mock_complete,
         ):
             mock_complete.return_value = RootCauseSummary(summary="Normal summary")
 

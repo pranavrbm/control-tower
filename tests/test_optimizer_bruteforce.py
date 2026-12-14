@@ -13,7 +13,7 @@ from itertools import product
 from typing import Final
 from uuid import uuid4
 
-from optimizer.mitigation_solver import (
+from control_tower.optimizer.mitigation_solver import (
     COST_SCALE,
     DELAY_SCALE,
     OptimizationConstraints,
@@ -24,7 +24,7 @@ from optimizer.mitigation_solver import (
     _usd_to_cents,
     solve_mitigation_plan,
 )
-from schemas import MitigationActionType, MitigationOption
+from control_tower.schemas import MitigationActionType, MitigationOption
 
 # Tolerance for objective comparison (in USD)
 # Due to scaling: ±0.5 cents per order from COST_SCALE rounding

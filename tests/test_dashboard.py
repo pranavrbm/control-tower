@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
-from dashboard.app import (
+from control_tower.dashboard.app import (
     compute_kpi_metrics,
     compute_value_at_risk,
     read_backtest_net_cost_avoided,
@@ -101,7 +101,9 @@ class TestReadBacktestNetCostAvoided:
 
     def test_file_missing(self) -> None:
         """Test returns None and note when file missing."""
-        with patch("dashboard.app.Path.exists", return_value=False):
+        with patch(
+            "control_tower.dashboard.app.REPORTS_DIR", new_callable=lambda: Path("/nonexistent")
+        ):
             result = read_backtest_net_cost_avoided()
             assert result["value"] is None
             assert "Run the backtest" in result["note"]
@@ -125,25 +127,20 @@ class TestReadBacktestNetCostAvoided:
                 }
             },
         }
-        # Write to a temp file, close it, then patch Path to point to it
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
-            json.dump(mock_data, f)
-            temp_path = Path(f.name)
+        # Write to a temp file named backtest_summary.json in a temp directory
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+            summary_path = tmpdir_path / "backtest_summary.json"
+            with summary_path.open("w") as f:
+                json.dump(mock_data, f)
 
-        try:
-            with (
-                patch("dashboard.app.Path", return_value=temp_path),
-                patch("dashboard.app.Path.exists", return_value=True),
-            ):
+            with patch("control_tower.dashboard.app.REPORTS_DIR", tmpdir_path):
                 result = read_backtest_net_cost_avoided()
             assert result["value"] == 125000.0
             assert "Net benefit vs no action" in result["note"]
             assert "$125,000.00" in result["note"]
             assert "50,000" in result["note"]  # weekly budget
             assert "10%" in result["note"]  # penalty rate
-        finally:
-            if temp_path.exists():
-                temp_path.unlink()
 
     def test_file_missing_net_benefit(self) -> None:
         """Test handles missing net_benefit data."""
@@ -151,39 +148,28 @@ class TestReadBacktestNetCostAvoided:
             "config": {"weekly_budget_usd": 50000.0},
             "policies": {"full_system": {}},
         }
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
-            json.dump(mock_data, f)
-            temp_path = Path(f.name)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+            summary_path = tmpdir_path / "backtest_summary.json"
+            with summary_path.open("w") as f:
+                json.dump(mock_data, f)
 
-        try:
-            with (
-                patch("dashboard.app.Path", return_value=temp_path),
-                patch("dashboard.app.Path.exists", return_value=True),
-            ):
+            with patch("control_tower.dashboard.app.REPORTS_DIR", tmpdir_path):
                 result = read_backtest_net_cost_avoided()
             assert result["value"] is None
             assert "missing net benefit data" in result["note"]
-        finally:
-            if temp_path.exists():
-                temp_path.unlink()
 
     def test_invalid_json(self) -> None:
         """Test handles invalid JSON gracefully."""
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
-            f.write("not valid json")
-            temp_path = Path(f.name)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir_path = Path(tmpdir)
+            summary_path = tmpdir_path / "backtest_summary.json"
+            summary_path.write_text("not valid json")
 
-        try:
-            with (
-                patch("dashboard.app.Path", return_value=temp_path),
-                patch("dashboard.app.Path.exists", return_value=True),
-            ):
+            with patch("control_tower.dashboard.app.REPORTS_DIR", tmpdir_path):
                 result = read_backtest_net_cost_avoided()
             assert result["value"] is None
             assert "Failed to read backtest summary" in result["note"]
-        finally:
-            if temp_path.exists():
-                temp_path.unlink()
 
 
 class TestComputeKpiMetrics:
@@ -196,7 +182,7 @@ class TestComputeKpiMetrics:
             {"status": "completed", "total_cost_usd": 5000.0},
         ]
         with patch(
-            "dashboard.app.read_backtest_net_cost_avoided",
+            "control_tower.dashboard.app.read_backtest_net_cost_avoided",
             return_value={"value": 125000.0, "note": "Test note"},
         ):
             metrics = compute_kpi_metrics(workflows)
@@ -211,7 +197,7 @@ class TestComputeKpiMetrics:
         """Test KPI metrics when backtest not run."""
         workflows = [{"status": "awaiting_approval"}]
         with patch(
-            "dashboard.app.read_backtest_net_cost_avoided",
+            "control_tower.dashboard.app.read_backtest_net_cost_avoided",
             return_value={"value": None, "note": "Run the backtest"},
         ):
             metrics = compute_kpi_metrics(workflows)

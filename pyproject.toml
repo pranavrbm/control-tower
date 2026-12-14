@@ -150,17 +150,19 @@ exclude = [
 ]
 [[tool.mypy.overrides]]
 module = [
-    "core.*",
-    "schemas.*",
-    "ml.*",
-    "rag.*",
-    "optimizer.*",
-    "agents.*",
-    "sim.*",
-    "events.*",
-    "api.*",
-    "dashboard.*",
-    "eval.*",
+    "control_tower.core.*",
+    "control_tower.schemas.*",
+    "control_tower.ml.*",
+    "control_tower.rag.*",
+    "control_tower.optimizer.*",
+    "control_tower.agents.*",
+    "control_tower.sim.*",
+    "control_tower.events.*",
+    "control_tower.api.*",
+    "control_tower.dashboard.*",
+    "control_tower.eval.*",
+    "control_tower.mcp_servers.*",
+    "control_tower.prompts.*",
 ]
 strict = true
 
@@ -206,20 +208,16 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["core", "schemas", "ml", "rag", "optimizer", "agents", "sim", "events", "api", "dashboard", "eval"]
+source = ["src/control_tower"]
 omit = ["tests/*", "*/__pycache__/*"]
 
-[tool.coverage.report]
-exclude_lines = [
-    "pragma: no cover",
-    "def __repr__",
-    "raise AssertionError",
-    "raise NotImplementedError",
-    "if __name__ == .__main__.:",
-]
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["control_tower*"]
 
-[tool.setuptools]
-packages = ["core", "schemas", "ml", "rag", "mcp_servers", "optimizer", "agents", "sim", "events", "api", "dashboard", "eval", "prompts"]
+[project.scripts]
+control-tower-api = "control_tower.api.main:main"
+control-tower-dashboard = "control_tower.dashboard.app:main"
 
 [build-system]
 requires = ["setuptools>=68.0", "wheel"]

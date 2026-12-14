@@ -8,7 +8,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from ml.data import (
+from control_tower.ml.data import (
     DELAY_DAYS_COL,
     DROPPED_LEAKAGE_COLUMNS,
     EXTRA_TARGET_COLUMNS,

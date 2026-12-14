@@ -17,15 +17,19 @@ from sklearn.ensemble import IsolationForest
 from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LogisticRegression
 
-from ml.calibration import IsotonicCalibratedModel, PlattCalibratedModel, XGBoostWrapper
-from ml.data import FEATURE_COLUMNS, TARGET_COLUMN
-from ml.predict import (
+from control_tower.ml.calibration import (
+    IsotonicCalibratedModel,
+    PlattCalibratedModel,
+    XGBoostWrapper,
+)
+from control_tower.ml.data import FEATURE_COLUMNS, TARGET_COLUMN
+from control_tower.ml.predict import (
     ISOLATION_FOREST_PATH,
     PREPROCESSOR_PATH,
     XGBOOST_CALIBRATED_PATH,
     predict_risk,
 )
-from ml.train import (
+from control_tower.ml.train import (
     CalibrationPlotParams,
     calibrate_probabilities,
     create_preprocessor,
@@ -39,8 +43,8 @@ from ml.train import (
     train_isolation_forest,
     train_xgboost,
 )
-from optimizer.assumptions import C_FALSE_DEFAULT
-from schemas import RiskResult
+from control_tower.optimizer.assumptions import C_FALSE_DEFAULT
+from control_tower.schemas import RiskResult
 
 
 @pytest.fixture(scope="session")
@@ -324,7 +328,7 @@ class TestGenerateSHAPSummary:
 class TestDetectGPU:
     """Tests for detect_gpu function."""
 
-    @patch("ml.train.xgb.train")
+    @patch("control_tower.ml.train.xgb.train")
     def test_detect_gpu_false_on_error(self, mock_train: MagicMock) -> None:
         """Test GPU detection returns False when CUDA not available."""
         mock_train.side_effect = Exception("CUDA not available")
@@ -338,10 +342,10 @@ class TestDetectGPU:
 class TestPredictRisk:
     """Tests for predict_risk function."""
 
-    @patch("ml.predict.load_raw_data")
-    @patch("ml.predict.joblib.load")
-    @patch("ml.predict.xgb.Booster")
-    @patch("ml.predict.shap.TreeExplainer")
+    @patch("control_tower.ml.predict.load_raw_data")
+    @patch("control_tower.ml.predict.joblib.load")
+    @patch("control_tower.ml.predict.xgb.Booster")
+    @patch("control_tower.ml.predict.shap.TreeExplainer")
     def test_predict_risk_output_shape(
         self,
         mock_explainer: MagicMock,
@@ -415,9 +419,9 @@ class TestPredictRisk:
 
         # Also need to mock drop_leakage_columns, compute_delay_days, and engineer_features
         with (
-            patch("ml.predict.drop_leakage_columns", return_value=mock_clean),
-            patch("ml.predict.compute_delay_days", return_value=mock_df),
-            patch("ml.predict.engineer_features", return_value=mock_features),
+            patch("control_tower.ml.predict.drop_leakage_columns", return_value=mock_clean),
+            patch("control_tower.ml.predict.compute_delay_days", return_value=mock_df),
+            patch("control_tower.ml.predict.engineer_features", return_value=mock_features),
         ):
             result = predict_risk(0)
 
@@ -585,7 +589,7 @@ import numpy as np
 from pathlib import Path
 
 # Import calibration classes first (so they're available for unpickling)
-from ml.calibration import IsotonicCalibratedModel, PlattCalibratedModel, XGBoostWrapper
+from control_tower.ml.calibration import IsotonicCalibratedModel, PlattCalibratedModel, XGBoostWrapper
 
 # Load the artifacts
 calibrated_model = joblib.load(r"{model_path}")

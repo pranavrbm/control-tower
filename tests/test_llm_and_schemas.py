@@ -11,7 +11,7 @@ from uuid import UUID
 import pytest
 from pydantic import ValidationError
 
-from core.llm import (
+from control_tower.core.llm import (
     FakeLLM,
     GeminiClient,
     GroqClient,
@@ -22,7 +22,7 @@ from core.llm import (
     complete_json,
     get_llm_client,
 )
-from schemas import (
+from control_tower.schemas import (
     AgentTrace,
     ApprovalDecision,
     MitigationActionType,
@@ -449,8 +449,8 @@ class TestLLMCache:
 class TestCompleteJson:
     """Tests for complete_json function with mocks."""
 
-    @patch("core.llm.get_llm_client")
-    @patch("core.llm._llm_cache", new_callable=MagicMock)
+    @patch("control_tower.core.llm.get_llm_client")
+    @patch("control_tower.core.llm._llm_cache", new_callable=MagicMock)
     def test_complete_json_success(
         self, mock_cache: MagicMock, mock_get_client: MagicMock, tmp_path: Path
     ) -> None:
@@ -466,7 +466,7 @@ class TestCompleteJson:
         # Cache miss
         mock_cache.get.return_value = None
 
-        with patch("core.llm.settings") as mock_settings:
+        with patch("control_tower.core.llm.settings") as mock_settings:
             mock_settings.llm_max_retries = 3
             mock_settings.llm_timeout_seconds = 30
             mock_settings.llm_cache_dir = tmp_path / ".llm_cache"
@@ -478,8 +478,8 @@ class TestCompleteJson:
         assert result.probability == 0.75
         mock_client.complete.assert_called_once()
 
-    @patch("core.llm.get_llm_client")
-    @patch("core.llm._llm_cache", new_callable=MagicMock)
+    @patch("control_tower.core.llm.get_llm_client")
+    @patch("control_tower.core.llm._llm_cache", new_callable=MagicMock)
     def test_complete_json_with_system_prompt(
         self, mock_cache: MagicMock, mock_get_client: MagicMock, tmp_path: Path
     ) -> None:
@@ -491,7 +491,7 @@ class TestCompleteJson:
         # Cache miss
         mock_cache.get.return_value = None
 
-        with patch("core.llm.settings") as mock_settings:
+        with patch("control_tower.core.llm.settings") as mock_settings:
             mock_settings.llm_max_retries = 3
             mock_settings.llm_timeout_seconds = 30
             mock_settings.llm_cache_dir = tmp_path / ".llm_cache"
@@ -503,8 +503,8 @@ class TestCompleteJson:
         call_args = mock_client.complete.call_args
         assert call_args.kwargs["system_prompt"] == "You are a risk analyst"
 
-    @patch("core.llm.get_llm_client")
-    @patch("core.llm._llm_cache", new_callable=MagicMock)
+    @patch("control_tower.core.llm.get_llm_client")
+    @patch("control_tower.core.llm._llm_cache", new_callable=MagicMock)
     def test_complete_json_validation_error_retry(
         self, mock_cache: MagicMock, mock_get_client: MagicMock, tmp_path: Path
     ) -> None:
@@ -520,7 +520,7 @@ class TestCompleteJson:
         # Cache miss
         mock_cache.get.return_value = None
 
-        with patch("core.llm.settings") as mock_settings:
+        with patch("control_tower.core.llm.settings") as mock_settings:
             mock_settings.llm_max_retries = 3
             mock_settings.llm_timeout_seconds = 30
             mock_settings.llm_cache_dir = tmp_path / ".llm_cache"
@@ -531,8 +531,8 @@ class TestCompleteJson:
             assert result.probability == 0.5
             assert mock_client.complete.call_count == 2
 
-    @patch("core.llm.get_llm_client")
-    @patch("core.llm._llm_cache", new_callable=MagicMock)
+    @patch("control_tower.core.llm.get_llm_client")
+    @patch("control_tower.core.llm._llm_cache", new_callable=MagicMock)
     def test_complete_json_rate_limit_retry(
         self, mock_cache: MagicMock, mock_get_client: MagicMock, tmp_path: Path
     ) -> None:
@@ -548,7 +548,7 @@ class TestCompleteJson:
         # Cache miss
         mock_cache.get.return_value = None
 
-        with patch("core.llm.settings") as mock_settings:
+        with patch("control_tower.core.llm.settings") as mock_settings:
             mock_settings.llm_max_retries = 3
             mock_settings.llm_timeout_seconds = 30
             mock_settings.llm_cache_dir = tmp_path / ".llm_cache"
@@ -558,8 +558,8 @@ class TestCompleteJson:
             assert isinstance(result, RiskResult)
             assert mock_client.complete.call_count == 2
 
-    @patch("core.llm.get_llm_client")
-    @patch("core.llm._llm_cache", new_callable=MagicMock)
+    @patch("control_tower.core.llm.get_llm_client")
+    @patch("control_tower.core.llm._llm_cache", new_callable=MagicMock)
     def test_complete_json_max_retries_exceeded(
         self, mock_cache: MagicMock, mock_get_client: MagicMock, tmp_path: Path
     ) -> None:
@@ -572,7 +572,7 @@ class TestCompleteJson:
         # Cache miss
         mock_cache.get.return_value = None
 
-        with patch("core.llm.settings") as mock_settings:
+        with patch("control_tower.core.llm.settings") as mock_settings:
             mock_settings.llm_max_retries = 2
             mock_settings.llm_timeout_seconds = 30
             mock_settings.llm_cache_dir = tmp_path / ".llm_cache"
@@ -583,8 +583,8 @@ class TestCompleteJson:
             # Should have tried max_retries times
             assert mock_client.complete.call_count == 2
 
-    @patch("core.llm.get_llm_client")
-    @patch("core.llm._llm_cache", new_callable=MagicMock)
+    @patch("control_tower.core.llm.get_llm_client")
+    @patch("control_tower.core.llm._llm_cache", new_callable=MagicMock)
     def test_complete_json_provider_error_no_retry(
         self, mock_cache: MagicMock, mock_get_client: MagicMock, tmp_path: Path
     ) -> None:
@@ -598,7 +598,7 @@ class TestCompleteJson:
         # Cache miss
         mock_cache.get.return_value = None
 
-        with patch("core.llm.settings") as mock_settings:
+        with patch("control_tower.core.llm.settings") as mock_settings:
             mock_settings.llm_max_retries = 3
             mock_settings.llm_timeout_seconds = 30
             mock_settings.llm_cache_dir = tmp_path / ".llm_cache"
@@ -628,7 +628,7 @@ class TestCompleteJson:
 class TestGetLLMClient:
     """Tests for get_llm_client factory."""
 
-    @patch("core.llm.settings")
+    @patch("control_tower.core.llm.settings")
     def test_get_gemini_client(self, mock_settings: MagicMock) -> None:
         """Test get_llm_client returns GeminiClient."""
         mock_settings.llm_provider = "gemini"
@@ -639,7 +639,7 @@ class TestGetLLMClient:
 
         assert isinstance(client, GeminiClient)
 
-    @patch("core.llm.settings")
+    @patch("control_tower.core.llm.settings")
     def test_get_groq_client(self, mock_settings: MagicMock) -> None:
         """Test get_llm_client returns GroqClient."""
         mock_settings.llm_provider = "groq"
@@ -650,7 +650,7 @@ class TestGetLLMClient:
 
         assert isinstance(client, GroqClient)
 
-    @patch("core.llm.settings")
+    @patch("control_tower.core.llm.settings")
     def test_get_unknown_provider(self, mock_settings: MagicMock) -> None:
         """Test get_llm_client raises for unknown provider."""
         mock_settings.llm_provider = "unknown"
@@ -659,7 +659,7 @@ class TestGetLLMClient:
             get_llm_client()
         assert "Unknown LLM provider" in str(exc_info.value)
 
-    @patch("core.llm.settings")
+    @patch("control_tower.core.llm.settings")
     def test_get_gemini_no_key(self, mock_settings: MagicMock) -> None:
         """Test get_llm_client raises when Gemini key missing."""
         mock_settings.llm_provider = "gemini"
