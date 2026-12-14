@@ -28,7 +28,7 @@ COPY sim/ ./sim/
 COPY api/ ./api/
 COPY dashboard/ ./dashboard/
 COPY eval/ ./eval/
-COPY reports/ ./reports/
+RUN mkdir -p ./reports
 COPY prompts/ ./prompts/
 
 # Install the project
@@ -62,8 +62,8 @@ COPY --from=builder /app/eval ./eval
 COPY --from=builder /app/reports ./reports
 COPY --from=builder /app/prompts ./prompts
 
-# Create data and models directories for volume mounts
-RUN mkdir -p /app/data /app/models
+# Create data, models, and reports directories for volume mounts
+RUN mkdir -p /app/data /app/models /app/reports
 
 # Expose API and Dashboard ports
 EXPOSE 8000 8501
