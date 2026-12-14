@@ -98,7 +98,7 @@ def update_file(filepath: Path) -> bool:
     return False
 
 
-def main():
+def main() -> None:
     base = Path(__file__).parent
     updated = 0
     for rel_path in FILES_TO_UPDATE:
