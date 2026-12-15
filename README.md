@@ -66,8 +66,7 @@ Electronic component distributors face constant supply chain volatility: port co
         ┌─────────────────────────────────────────────────────────────────┐
         │                         INFRASTRUCTURE                           │
         ├─────────────────────────────────────────────────────────────────┤
-        │  FastAPI ──► PostgreSQL + SQLAlchemy + Alembic                  │
-        │        ──► RabbitMQ Event Bus / InMemoryEventBus (dev)          │
+        │  FastAPI          │
         │        ──► Streamlit Dashboard (Port 8501)                      │
         │        ──► Docker Compose                                        │
         │        ──► MCP Server: Supplier Search + Cost Estimation        │
